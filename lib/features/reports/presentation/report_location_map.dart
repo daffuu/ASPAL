@@ -54,7 +54,13 @@ class _MarkerMapState extends State<_MarkerMap> {
   @override
   Widget build(BuildContext context) {
     if (_unavailable) {
-      return const Center(child: Text('Peta dasar tidak tersedia.'));
+      return Center(
+        child: Text(
+          'Peta dasar tidak tersedia.\n'
+          'Koordinat: ${widget.point.latitude}, ${widget.point.longitude}',
+          textAlign: TextAlign.center,
+        ),
+      );
     }
     return FlutterMap(
       options: MapOptions(

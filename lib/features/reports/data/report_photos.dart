@@ -7,10 +7,12 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../domain/models/report_validation.dart';
+
 class ReportPhotos {
   const ReportPhotos({this.supportDirectory = getApplicationSupportDirectory});
   final Future<Directory> Function() supportDirectory;
-  static const limit = 2 * 1024 * 1024;
+  static const limit = maxReportPhotoBytes;
 
   /// The picker limits input dimensions on Android. Decode at a bounded size
   /// and progressively resize oversized photos using the Flutter engine.
