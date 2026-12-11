@@ -1,14 +1,63 @@
 import 'package:uuid/uuid.dart';
 
+import '../../../core/contracts/ports.dart';
+
 import '../../auth/domain/repositories/token_provider.dart';
 import '../domain/models/report.dart';
 import '../domain/models/report_validation.dart';
 import '../domain/models/sync_status.dart';
 import '../domain/repositories/report_repository.dart';
+import 'report_history_adapter.dart';
 import 'report_local_data_source.dart';
 
-class ReportRepositoryImpl implements ReportRepository {
-  const ReportRepositoryImpl(this._local, this._auth);
+class ReportRepositoryImpl
+    implements ReportRepository, ReportSending, ReportRestoring {
+  const ReportRepositoryImpl(
+    this._local,
+    this._auth, {
+    this.sync,
+    ReportHistoryAdapter? history,
+  }) : _history = history;
+  final SyncPort? sync;
+  final ReportHistoryAdapter? _history;
+
+  @override
+  Future<String?> restoreHistoryPage({String? cursor}) async {
+    final history = _history;
+    if (history == null) return null;
+    final userId = await _userId();
+    return history.restorePage(userId, cursor: cursor);
+  }
+
+  @override
+  Future<Map<String, String>?> activeAuthHeaders() async {
+    final token = await _auth.getAccessToken();
+    if (token == null || token.isEmpty) return null;
+    return {'Authorization': 'Bearer $token'};
+  }
+
+  @override
+  Stream<Object?> get queueChanges =>
+      sync?.queueStateChanges ?? const Stream.empty();
+  @override
+  Future<String> activeAccount() => _userId();
+  @override
+  Future<int> sendReports(
+    String account,
+    Set<String> selectedFailed, {
+    required bool includeDrafts,
+  }) async {
+    if (account != await _userId()) throw StateError('Akun telah berubah.');
+    final skipped = await _local.enqueue(
+      account,
+      selectedFailed,
+      includeDrafts: includeDrafts,
+    );
+    if (account == await _userId() && await _local.countPending(account) > 0)
+      await sync?.trigger(account);
+    return skipped;
+  }
+
   final ReportLocalDataSource _local;
   final TokenProvider _auth;
 

@@ -31,9 +31,20 @@ String reportTime(DateTime value) {
 }
 
 class ReportPhoto extends StatelessWidget {
-  const ReportPhoto(this.content, {super.key, this.small = false});
+  const ReportPhoto(
+    this.content, {
+    super.key,
+    this.small = false,
+    this.photoRemoteUrl,
+    this.thumbnailUrl,
+    this.headers,
+  });
   final ReportContent content;
   final bool small;
+  final String? photoRemoteUrl;
+  final String? thumbnailUrl;
+  final Map<String, String>? headers;
+
   @override
   Widget build(BuildContext context) {
     final placeholder = ColoredBox(
@@ -44,7 +55,7 @@ class ReportPhoto extends StatelessWidget {
             : const Text('Foto belum tersedia'),
       ),
     );
-    Widget image(String? name, Widget fallback) {
+    Widget fileImage(String? name, Widget fallback) {
       if (name == null || name.trim().isEmpty) return fallback;
       return Image.file(
         File(name),
@@ -54,14 +65,32 @@ class ReportPhoto extends StatelessWidget {
       );
     }
 
+    Widget networkImage(String? url, Widget fallback) {
+      if (url == null || url.trim().isEmpty) return fallback;
+      return Image.network(
+        url,
+        headers: headers,
+        fit: BoxFit.cover,
+        cacheWidth: small ? 160 : 960,
+        errorBuilder: (_, error, stack) => fallback,
+      );
+    }
+
+    final remoteUrl = small
+        ? (thumbnailUrl ?? photoRemoteUrl)
+        : (photoRemoteUrl ?? thumbnailUrl);
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: SizedBox(
         width: small ? 64 : double.infinity,
         height: small ? 70 : 200,
-        child: image(
+        child: fileImage(
           content.photoLocalPath,
-          image(content.thumbnailPath, placeholder),
+          fileImage(
+            content.thumbnailPath,
+            networkImage(remoteUrl, placeholder),
+          ),
         ),
       ),
     );

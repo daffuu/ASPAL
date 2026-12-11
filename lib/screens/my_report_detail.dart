@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../features/auth/presentation/auth_scope.dart';
 import '../features/reports/domain/models/report.dart';
-import '../features/reports/domain/models/sync_status.dart';
 import '../features/reports/domain/repositories/report_repository.dart';
 import '../features/reports/presentation/report_presentation.dart';
+import '../features/reports/presentation/report_send_button.dart';
 import '../features/reports/presentation/report_location_map.dart';
 import '../features/reports/report_form_service.dart';
 import '../widgets/state_views.dart';
@@ -25,8 +25,17 @@ class MyReportDetail extends StatefulWidget {
 class _MyReportDetailState extends State<MyReportDetail> {
   Future<Report?>? _report;
   String? _account;
+  Map<String, String>? _authHeaders;
   void _load() {
     _report = widget.repository.getReportById(widget.reportId);
+    final repo = widget.repository;
+    if (repo is ReportRestoring) {
+      (repo as ReportRestoring).activeAuthHeaders().then((headers) {
+        if (mounted && headers != null) {
+          setState(() => _authHeaders = headers);
+        }
+      }, onError: (_) {});
+    }
   }
 
   @override
@@ -105,22 +114,32 @@ class _MyReportDetailState extends State<MyReportDetail> {
               _ => 'Sumber lain',
             },
           if (data.gpsAccuracy != null) 'Akurasi GPS': '${data.gpsAccuracy} m',
+          if (report.roadCondition != null)
+            'Kondisi jalan': report.roadCondition!,
           'Dilaporkan': reportTime(report.createdAt),
           'Diperbarui': reportTime(report.updatedAt),
         };
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            ReportPhoto(data),
+            ReportPhoto(
+              data,
+              photoRemoteUrl: report.photoRemoteUrl,
+              thumbnailUrl: report.thumbnailUrl,
+              headers: _authHeaders,
+            ),
             const SizedBox(height: 12),
             ReportStatusLabel(report.syncStatus),
             ReportLocationMap(
               latitude: data.latitude,
               longitude: data.longitude,
             ),
-            if (report.syncStatus == SyncStatus.gagalTerkirim &&
-                error != null &&
-                error.isNotEmpty)
+            ReportSendButton(
+              repository: widget.repository,
+              report: report,
+              refresh: () => setState(_load),
+            ),
+            if (error != null && error.isNotEmpty)
               ErrorBanner(
                 message:
                     RegExp(

@@ -90,6 +90,50 @@ class ReportPhotos {
     }
   }
 
+  Future<String?> thumbnail(String original) async {
+    final source = File(original);
+    if (!original.endsWith('.photo') || !await source.exists()) return null;
+    final directory = await _directory();
+    if (!path.equals(
+      path.dirname(await source.resolveSymbolicLinks()),
+      await directory.resolveSymbolicLinks(),
+    ))
+      return null;
+    final target = File('$original.thumb.photo');
+    if (await target.exists()) return target.path;
+    final codec = await ui.instantiateImageCodecWithSize(
+      await ui.ImmutableBuffer.fromUint8List(await source.readAsBytes()),
+      getTargetSize: (w, h) {
+        final scale = math.min(1.0, 320 / math.max(w, h));
+        return ui.TargetImageSize(
+          width: math.max(1, (w * scale).round()),
+          height: math.max(1, (h * scale).round()),
+        );
+      },
+    );
+    try {
+      final image = (await codec.getNextFrame()).image;
+      try {
+        final encoded = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (encoded == null) return null;
+        final temp = File('${target.path}.tmp');
+        await temp.writeAsBytes(
+          encoded.buffer.asUint8List(
+            encoded.offsetInBytes,
+            encoded.lengthInBytes,
+          ),
+          flush: true,
+        );
+        await temp.rename(target.path);
+        return target.path;
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      codec.dispose();
+    }
+  }
+
   Future<void> discard(String? name) async {
     if (name == null || !name.endsWith('.photo')) return;
     final directory = await _directory();
