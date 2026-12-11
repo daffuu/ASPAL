@@ -16,17 +16,17 @@ class ReportRepositoryImpl
     this._local,
     this._auth, {
     this.sync,
-    ReportHistoryAdapter? history,
-  }) : _history = history;
+    this.history,
+  });
   final SyncPort? sync;
-  final ReportHistoryAdapter? _history;
+  final ReportHistoryAdapter? history;
 
   @override
   Future<String?> restoreHistoryPage({String? cursor}) async {
-    final history = _history;
-    if (history == null) return null;
+    final adapter = history;
+    if (adapter == null) return null;
     final userId = await _userId();
-    return history.restorePage(userId, cursor: cursor);
+    return adapter.restorePage(userId, cursor: cursor);
   }
 
   @override
@@ -53,8 +53,9 @@ class ReportRepositoryImpl
       selectedFailed,
       includeDrafts: includeDrafts,
     );
-    if (account == await _userId() && await _local.countPending(account) > 0)
+    if (account == await _userId() && await _local.countPending(account) > 0) {
       await sync?.trigger(account);
+    }
     return skipped;
   }
 

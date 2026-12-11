@@ -117,13 +117,15 @@ class ReportLocalDataSource {
         final report = reportFromRow(row);
         if (report.syncStatus == SyncStatus.draft
             ? !includeDrafts
-            : !failed.contains(report.reportId))
+            : !failed.contains(report.reportId)) {
           continue;
+        }
         try {
           validateSubmission(report.content);
           final size = await File(report.content.photoLocalPath!).length();
-          if (size != report.content.photoSizeBytes)
+          if (size != report.content.photoSizeBytes) {
             throw const FormatException('Foto berubah.');
+          }
         } on FormatException {
           skipped++;
           continue;
@@ -152,7 +154,11 @@ class ReportLocalDataSource {
   Future<bool> delete(String userId, String reportId) =>
       _deleteWhere(_editable, [reportId, userId]);
 
-  Future<bool> _deleteWhere(String where, List<String> args) async {
+  Future<bool> _deleteWhere(
+    String where,
+    List<String> args, {
+    String? clearAccountStateForUser,
+  }) async {
     final rows = await (await _database.database).transaction((tx) async {
       final rows = await tx.query(
         'reports',
@@ -161,6 +167,21 @@ class ReportLocalDataSource {
         whereArgs: args,
       );
       await tx.delete('reports', where: where, whereArgs: args);
+      if (clearAccountStateForUser != null) {
+        for (final table in ['quota_reservations', 'account_state']) {
+          final exists = await tx.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            [table],
+          );
+          if (exists.isNotEmpty) {
+            await tx.delete(
+              table,
+              where: 'user_id = ?',
+              whereArgs: [clearAccountStateForUser],
+            );
+          }
+        }
+      }
       return rows;
     });
     for (final row in rows) {
@@ -240,6 +261,8 @@ class ReportLocalDataSource {
   }
 
   Future<void> clearUserData(String userId) async {
-    await _deleteWhere('user_id = ?', [userId]);
+    await _deleteWhere('user_id = ?', [
+      userId,
+    ], clearAccountStateForUser: userId);
   }
 }

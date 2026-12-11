@@ -58,8 +58,9 @@ Future<void> recoverRetention(
           whereArgs: [row['report_id'], source, source],
           limit: 1,
         );
-        if (others.isEmpty && current.single['thumbnail_path'] != source)
+        if (others.isEmpty && current.single['thumbnail_path'] != source) {
           await photos.discard(source);
+        }
         await tx.update(
           'reports',
           {'photo_local_path': null},

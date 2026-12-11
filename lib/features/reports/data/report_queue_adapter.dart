@@ -83,7 +83,7 @@ class ReportQueueAdapter implements QueueAdapter {
       final id = candidates.single.clientUuid;
       final token = const Uuid().v4();
       final expires = now.add(lease);
-      await tx.update(
+      final changed = await tx.update(
         'reports',
         {
           'sync_status': 'MENGIRIM',
@@ -91,13 +91,14 @@ class ReportQueueAdapter implements QueueAdapter {
           'lease_until_us': expires.microsecondsSinceEpoch,
           'session_generation': sessionGeneration,
         },
-        where: 'report_id=? AND user_id=?',
+        where: "report_id=? AND user_id=? AND sync_status='MENUNGGU_SINYAL'",
         whereArgs: [id, userId],
       );
+      if (changed == 0) return null;
       final row = (await tx.query(
         'reports',
-        where: 'report_id=?',
-        whereArgs: [id],
+        where: 'report_id=? AND user_id=?',
+        whereArgs: [id, userId],
       )).single;
       return QueueClaim(
         item: _item(row, SyncStatus.mengirim),

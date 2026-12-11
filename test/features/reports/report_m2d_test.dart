@@ -283,6 +283,127 @@ void main() {
     expect(await history.getDetail('uuid-a1'), isNull);
   });
 
+  test('restorePage memvalidasi status HTTP/respons dan menyelesaikan URL media relatif', () async {
+    final module = ReportsModule(
+      db,
+      auth,
+      api: api,
+      mediaBaseUrl: 'https://api.example.test',
+    );
+    final history = module.history;
+
+    api.onRequest = (_, _) => const ApiResponse(statusCode: 503, data: {});
+    await expectLater(
+      history.restorePage('user-a'),
+      throwsA(
+        isA<ApiFailure>().having((e) => e.isTransient, 'transient', true),
+      ),
+    );
+
+    api.onRequest = (_, _) =>
+        const ApiResponse(statusCode: 200, data: {'bad': true});
+    await expectLater(history.restorePage('user-a'), throwsFormatException);
+
+    api.onRequest = (_, _) => ApiResponse(
+      statusCode: 200,
+      data: {
+        'items': [
+          {
+            ...serverItem('uuid-rel', 'srv-rel'),
+            'photo_remote_url': '/api/v1/media/full-1',
+            'thumbnail_url': '/api/v1/media/thumb-1',
+          },
+        ],
+        'next_cursor': null,
+      },
+    );
+    await history.restorePage('user-a');
+    final saved = (await local.getById('user-a', 'uuid-rel'))!;
+    expect(
+      saved.photoRemoteUrl,
+      'https://api.example.test/api/v1/media/full-1',
+    );
+    expect(saved.thumbnailUrl, 'https://api.example.test/api/v1/media/thumb-1');
+  });
+
+  test('AccountDataPort gateway membersihkan reservasi kuota dan account_state tanpa menghapus device_id atau akun lain', () async {
+    final sessions = FakeSessionPort();
+    addTearDown(sessions.dispose);
+    final module = ReportsModule(db, auth, sessions: sessions, photos: photos);
+    expect(module.queue, isNotNull);
+    expect(module.createQueueAdapter(sessions), isNotNull);
+    expect(module.gateway, isA<AccountDataPort>());
+
+    final photoA = await photos.persist(tinyPng);
+    final now = DateTime.utc(2026, 12, 11, 10, 0);
+    await local.insert(
+      Report(
+        reportId: 'r-a1',
+        userId: 'user-a',
+        syncStatus: SyncStatus.draft,
+        createdAt: now,
+        updatedAt: now,
+        content: ReportContent(
+          category: 'Lubang',
+          photoLocalPath: photoA.path,
+          photoSizeBytes: tinyPng.length,
+        ),
+      ),
+    );
+    await local.insert(
+      Report(
+        reportId: 'r-b1',
+        userId: 'user-b',
+        syncStatus: SyncStatus.menungguSinyal,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await module.quota.reserve('user-a', items: 1, bytes: 1024);
+    final rawDb = await db.database;
+    await rawDb.insert('account_state', {
+      'user_id': 'user-a',
+      'last_sync_at': '2026-12-11T10:00:00Z',
+    });
+    await rawDb.insert('account_state', {
+      'user_id': 'user-b',
+      'last_sync_at': '2026-12-11T10:00:00Z',
+    });
+    final deviceBefore = (await rawDb.query('app_state')).single['device_id'];
+
+    expect(await module.gateway.countUnsent('user-a'), 1);
+    await module.gateway.clearAccount('user-a');
+
+    expect(await module.gateway.countUnsent('user-a'), 0);
+    expect(await module.gateway.countUnsent('user-b'), 1);
+    expect(await photoA.exists(), isFalse);
+    expect(
+      await rawDb.query(
+        'quota_reservations',
+        where: 'user_id=?',
+        whereArgs: ['user-a'],
+      ),
+      isEmpty,
+    );
+    expect(
+      await rawDb.query(
+        'account_state',
+        where: 'user_id=?',
+        whereArgs: ['user-a'],
+      ),
+      isEmpty,
+    );
+    expect(
+      await rawDb.query(
+        'account_state',
+        where: 'user_id=?',
+        whereArgs: ['user-b'],
+      ),
+      hasLength(1),
+    );
+    expect((await rawDb.query('app_state')).single['device_id'], deviceBefore);
+  });
+
   testWidgets(
     'MyReportHistory memulihkan TERKIRIM, pagination Muat lagi, fallback offline, dan foto lokal -> server -> offline',
     (tester) async {

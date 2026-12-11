@@ -26,10 +26,11 @@ class _ReportSendButtonState extends State<ReportSendButton> {
   void listen() {
     subscription?.cancel();
     final repo = widget.repository;
-    if (repo is ReportSending)
+    if (repo is ReportSending) {
       subscription = (repo as ReportSending).queueChanges.listen((_) {
         if (mounted) widget.refresh();
       });
+    }
   }
 
   @override
@@ -57,8 +58,9 @@ class _ReportSendButtonState extends State<ReportSendButton> {
     final actions = repo as ReportSending;
     try {
       final user = await actions.activeAccount();
-      if (single != null && single.userId != user)
+      if (single != null && single.userId != user) {
         throw StateError('Akun berubah');
+      }
       final failed = single == null
           ? await repo.getReportsByStatus(SyncStatus.gagalTerkirim)
           : [single];
@@ -119,7 +121,7 @@ class _ReportSendButtonState extends State<ReportSendButton> {
         selected,
         includeDrafts: single == null,
       );
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -129,8 +131,9 @@ class _ReportSendButtonState extends State<ReportSendButton> {
             ),
           ),
         );
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -138,6 +141,7 @@ class _ReportSendButtonState extends State<ReportSendButton> {
             ),
           ),
         );
+      }
     } finally {
       if (mounted) {
         setState(() => busy = false);
@@ -150,8 +154,9 @@ class _ReportSendButtonState extends State<ReportSendButton> {
   Widget build(BuildContext context) {
     if (widget.repository is! ReportSending ||
         (widget.report != null &&
-            widget.report!.syncStatus != SyncStatus.gagalTerkirim))
+            widget.report!.syncStatus != SyncStatus.gagalTerkirim)) {
       return const SizedBox.shrink();
+    }
     return TextButton(
       onPressed: busy ? null : send,
       child: Text(widget.report == null ? 'Kirim Semua' : 'Kirim Ulang'),

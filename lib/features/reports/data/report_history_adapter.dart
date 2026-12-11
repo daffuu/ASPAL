@@ -4,11 +4,17 @@ import 'report_local_data_source.dart';
 
 /// Adapter riwayat laporan milik sendiri untuk komposisi HistoryPort lintas modul.
 class ReportHistoryAdapter implements HistoryPort {
-  const ReportHistoryAdapter(this._local, {this.auth, this.api});
+  const ReportHistoryAdapter(
+    this._local, {
+    this.auth,
+    this.api,
+    this.mediaBaseUrl,
+  });
 
   final ReportLocalDataSource _local;
   final TokenProvider? auth;
   final ApiClient? api;
+  final String? mediaBaseUrl;
 
   @override
   SyncKind get kind => SyncKind.report;
@@ -45,19 +51,32 @@ class ReportHistoryAdapter implements HistoryPort {
         if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
       },
     );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiFailure(
+        code: 'HISTORY_RESTORE_FAILED',
+        message: 'Gagal memulihkan riwayat laporan dari server.',
+        kind: response.statusCode == 401
+            ? ApiFailureKind.sessionExpired
+            : (response.statusCode >= 500
+                  ? ApiFailureKind.transient
+                  : ApiFailureKind.permanent),
+        httpStatus: response.statusCode,
+      );
+    }
     if (auth != null && await auth!.getUserId() != userId) {
       throw StateError('Akun berubah saat memulihkan riwayat.');
     }
-    final data = response.data ?? const <String, dynamic>{};
-    final rawItems = data['items'];
-    if (rawItems is List) {
-      final reports = <Report>[
-        for (final entry in rawItems)
-          if (entry is Map)
-            _fromServer(Map<String, dynamic>.from(entry), userId),
-      ];
-      await _local.restoreUpsert(userId, reports);
+    final data = response.data;
+    if (data == null || data['items'] is! List) {
+      throw const FormatException('Format respons riwayat server tidak valid.');
     }
+    final rawItems = data['items'] as List;
+    final reports = <Report>[
+      for (final entry in rawItems)
+        if (entry is Map)
+          ?_fromServer(Map<String, dynamic>.from(entry), userId),
+    ];
+    await _local.restoreUpsert(userId, reports);
     final next = data['next_cursor'];
     return next is String && next.isNotEmpty ? next : null;
   }
@@ -70,12 +89,33 @@ class ReportHistoryAdapter implements HistoryPort {
     return report == null ? null : _toHistoryItem(report);
   }
 
-  Report _fromServer(Map<String, dynamic> item, String userId) {
+  String? _resolveUrl(Object? raw) {
+    if (raw is! String || raw.isEmpty) return null;
+    final base = mediaBaseUrl;
+    if (base == null || base.isEmpty) return raw;
+    final parsed = Uri.tryParse(raw);
+    if (parsed != null && parsed.hasScheme) return raw;
+    final baseUri = Uri.tryParse(base);
+    if (baseUri == null) return raw;
+    return baseUri.resolve(raw).toString();
+  }
+
+  Report? _fromServer(Map<String, dynamic> item, String userId) {
+    final status = item['sync_status'];
+    if (status is String && status != SyncStatus.terkirim.databaseValue) {
+      return null;
+    }
+    final serverId = item['server_report_id'];
+    final reportId = item['report_id'];
+    if (reportId is! String ||
+        reportId.isEmpty ||
+        serverId is! String ||
+        serverId.isEmpty) {
+      return null;
+    }
     final syncedAt = _parseDate(item['synced_at']) ?? DateTime.now().toUtc();
     final createdAt = _parseDate(item['created_at']) ?? syncedAt;
     final updatedAt = _parseDate(item['updated_at']) ?? syncedAt;
-    final serverId = item['server_report_id'] as String?;
-    final reportId = (item['report_id'] as String?) ?? serverId ?? '';
     return Report(
       reportId: reportId,
       userId: userId,
@@ -84,8 +124,8 @@ class ReportHistoryAdapter implements HistoryPort {
       syncStatus: SyncStatus.terkirim,
       serverReportId: serverId,
       roadCondition: item['road_condition'] as String?,
-      photoRemoteUrl: item['photo_remote_url'] as String?,
-      thumbnailUrl: item['thumbnail_url'] as String?,
+      photoRemoteUrl: _resolveUrl(item['photo_remote_url']),
+      thumbnailUrl: _resolveUrl(item['thumbnail_url']),
       syncedAt: syncedAt,
       content: ReportContent(
         category: item['category'] as String?,

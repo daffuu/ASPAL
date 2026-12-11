@@ -54,8 +54,9 @@ class ReportQuota implements StorageQuotaPort {
     for (final item in items) {
       bytes += utf8.encode(jsonEncode(item.payload)).length;
       for (final entry in item.files.entries) {
-        if (entry.value >= (sizes[entry.key] ?? 0))
+        if (entry.value >= (sizes[entry.key] ?? 0)) {
           sizes[entry.key] = entry.value;
+        }
       }
     }
     await db.execute(

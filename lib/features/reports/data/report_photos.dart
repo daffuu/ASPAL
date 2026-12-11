@@ -97,8 +97,9 @@ class ReportPhotos {
     if (!path.equals(
       path.dirname(await source.resolveSymbolicLinks()),
       await directory.resolveSymbolicLinks(),
-    ))
+    )) {
       return null;
+    }
     final target = File('$original.thumb.photo');
     if (await target.exists()) return target.path;
     final codec = await ui.instantiateImageCodecWithSize(

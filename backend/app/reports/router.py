@@ -95,13 +95,19 @@ def assets(db, report):
 
 
 def receipt(report, media):
+    photo_asset = media.get("report")
+    thumb_asset = media.get("report_thumbnail")
     return {
         "report_id": report.client_report_id,
         "server_report_id": report.server_report_id,
         "synced_at": report.created_at.replace(tzinfo=UTC).isoformat(),
-        "photo_remote_url": "/api/v1/media/" + media["report"].media_id,
-        "thumbnail_url": "/api/v1/media/" + media["report_thumbnail"].media_id,
-        "road_condition": "MASIH_RUSAK",
+        "photo_remote_url": (
+            "/api/v1/media/" + photo_asset.media_id if photo_asset else None
+        ),
+        "thumbnail_url": (
+            "/api/v1/media/" + thumb_asset.media_id if thumb_asset else None
+        ),
+        "road_condition": report.road_condition or "MASIH_RUSAK",
     }
 
 
@@ -160,7 +166,8 @@ def upload(
         if prior is None:
             raise
         media = assets(db, prior)
-        if media["report"].media_id != str(
+        report_media = media.get("report")
+        if report_media is None or report_media.media_id != str(
             uuid5(UUID(prior.server_report_id), fingerprint)
         ):
             return error(
