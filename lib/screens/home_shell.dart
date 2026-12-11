@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../features/auth/auth_module.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_header.dart';
 import 'dashboard_tab.dart';
 import 'offline_geotagging_camera.dart';
-import 'merged_riwayat_screen.dart';
+import '../app_modules.dart';
+import 'my_report_history.dart';
 import 'settings_tab.dart';
 
 class HomeShell extends StatefulWidget {
@@ -19,11 +21,19 @@ class _HomeShellState extends State<HomeShell> {
   bool _isOnline = true;
 
   static const _subtitles = [
-    'Budi Santoso',
+    'Pengguna',
     'Lapor Kerusakan',
     'Riwayat Laporan',
     'Pengaturan Akun',
   ];
+
+  String _getSubtitle() {
+    if (_index == 0) {
+      final name = context.maybeAuthController?.currentUser?.displayName;
+      if (name != null && name.isNotEmpty) return name;
+    }
+    return _subtitles[_index];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +41,7 @@ class _HomeShellState extends State<HomeShell> {
       body: Column(
         children: [
           AppHeader(
-            subtitle: _subtitles[_index],
+            subtitle: _getSubtitle(),
             isOnline: _isOnline,
             onToggleOnline: () => setState(() => _isOnline = !_isOnline),
           ),
@@ -41,7 +51,13 @@ class _HomeShellState extends State<HomeShell> {
               children: [
                 const DashboardTab(),
                 const OfflineGeotaggingCamera(),
-                const MergedRiwayatScreen(),
+                MyReportHistory(
+                  key: ValueKey(
+                    context.maybeAuthController?.currentUser?.userId,
+                  ),
+                  repository: reportsModule.repository,
+                  active: _index == 2,
+                ),
                 const SettingsTab(),
               ],
             ),
