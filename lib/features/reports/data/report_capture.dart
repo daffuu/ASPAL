@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:geolocator/geolocator.dart';
@@ -55,7 +56,7 @@ class ReportCapture {
     final pos = await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
-        timeLimit: Duration(seconds: 10),
+        timeLimit: Duration(seconds: 5),
       ),
     );
     return (
@@ -73,6 +74,8 @@ class ReportCapture {
     if (source == ImageSource.camera) {
       try {
         location = await locate();
+      } on TimeoutException {
+        warning = 'GPS belum memperoleh koordinat dalam 5 detik.';
       } on FormatException catch (e) {
         warning = e.message;
       } catch (_) {

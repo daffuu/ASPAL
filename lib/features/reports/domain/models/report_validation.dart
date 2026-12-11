@@ -1,5 +1,7 @@
 import 'report.dart';
 
+const maxReportPhotoBytes = 2_000_000;
+
 double? parseCoordinate(String text, int bound, String label) {
   if (text.trim().isEmpty) return null;
   final value = double.tryParse(text.trim());
@@ -14,7 +16,7 @@ double? parseCoordinate(String text, int bound, String label) {
 void validateSubmission(ReportContent content) {
   if (content.photoLocalPath == null ||
       (content.photoSizeBytes ?? 0) <= 0 ||
-      content.photoSizeBytes! > 2 * 1024 * 1024) {
+      content.photoSizeBytes! > maxReportPhotoBytes) {
     throw const FormatException('Pilih foto maksimal 2 MB sebelum Kirim.');
   }
   if (content.latitude == null ||

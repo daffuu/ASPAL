@@ -291,6 +291,26 @@ void main() {
     expect(locations, 0);
   });
 
+  test('batas foto tepat 2 MB desimal', () async {
+    final file = await photos.persist(Uint8List(2_000_000));
+    expect(await file.length(), 2_000_000);
+    await expectLater(
+      photos.persist(Uint8List(2_000_001)),
+      throwsFormatException,
+    );
+  });
+
+  test('timeout GPS mempertahankan foto tanpa koordinat', () async {
+    final capture = ReportCapture(
+      pick: (_) async => XFile.fromData(png),
+      locate: () async => throw TimeoutException('mock GPS'),
+    );
+    final photo = (await capture.capture(ImageSource.camera))!;
+    expect(photo.location, isNull);
+    expect(photo.warning, contains('5 detik'));
+    expect(photo.bytes, png);
+  });
+
   test('GPS gagal tetap menyimpan foto draft kamera', () async {
     final capture = ReportCapture(
       pick: (_) async => XFile.fromData(png),

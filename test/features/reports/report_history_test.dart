@@ -313,7 +313,10 @@ void main() {
       await t.pumpWidget(detail('Lubang'));
       await settle(t);
       // The widget test binding returns HTTP 400 for tile requests.
-      expect(find.text('Peta dasar tidak tersedia.'), findsOneWidget);
+      expect(
+        find.text('Peta dasar tidak tersedia.\nKoordinat: -6.1, 106.8'),
+        findsOneWidget,
+      );
       final stored = (await t.runAsync(() => repo.getReportById('Lubang')))!;
       expect(stored.syncStatus, SyncStatus.gagalTerkirim);
       expect(stored.content.latitude, -6.1);
