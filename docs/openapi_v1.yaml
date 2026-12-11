@@ -1,0 +1,162 @@
+openapi: 3.1.0
+info:
+  title: ASPAL API
+  version: 1.0.0
+  description: Kontrak integrasi v1 (P0) untuk aplikasi pelaporan jalan offline-first ASPAL.
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Local development
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ApiError:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, example: VALIDATION_ERROR }
+        message: { type: string, example: Data tidak valid }
+    UserProfile:
+      type: object
+      required: [user_id, display_name, email, created_at, updated_at]
+      properties:
+        user_id: { type: string, example: usr-001-hasyfi }
+        display_name: { type: string, example: Hasyfi }
+        email: { type: string, format: email, example: hasyfi@aspal.id }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AuthTokensResponse:
+      type: object
+      required: [user, access_token, refresh_token, token_expires_at, offline_session_expires_at]
+      properties:
+        user: { $ref: '#/components/schemas/UserProfile' }
+        access_token: { type: string }
+        refresh_token: { type: string }
+        token_expires_at: { type: string, format: date-time }
+        offline_session_expires_at: { type: string, format: date-time }
+    ReportReceipt:
+      type: object
+      required: [report_id, server_report_id, synced_at, road_condition]
+      properties:
+        report_id: { type: string, format: uuid }
+        server_report_id: { type: string }
+        synced_at: { type: string, format: date-time }
+        photo_remote_url: { type: string, nullable: true }
+        thumbnail_url: { type: string, nullable: true }
+        road_condition:
+          type: string
+          enum: [MASIH_RUSAK, SEDANG_DIPERBAIKI, SUDAH_DIPERBAIKI]
+    FollowupReceipt:
+      type: object
+      required: [followup_id, server_followup_id, synced_at, road_condition]
+      properties:
+        followup_id: { type: string, format: uuid }
+        server_followup_id: { type: string }
+        synced_at: { type: string, format: date-time }
+        road_condition:
+          type: string
+          enum: [MASIH_RUSAK, SEDANG_DIPERBAIKI, SUDAH_DIPERBAIKI]
+        photo_remote_url: { type: string, nullable: true }
+paths:
+  /health:
+    get:
+      summary: Health check server
+      responses:
+        '200':
+          description: Server sehat
+  /auth/register:
+    post:
+      summary: Registrasi akun baru (FR-01)
+      responses:
+        '201': { description: Registrasi berhasil }
+        '409': { description: Email sudah terdaftar }
+  /auth/login:
+    post:
+      summary: Login akun (FR-02)
+      responses:
+        '200': { description: Login berhasil }
+        '401': { description: Kredensial tidak valid }
+  /auth/refresh:
+    post:
+      summary: Refresh access token
+      responses:
+        '200': { description: Token diperbarui }
+        '401': { description: Refresh token tidak valid/kedaluwarsa }
+  /auth/logout:
+    post:
+      summary: Logout dan revokasi sesi (FR-03)
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200': { description: Logout berhasil }
+  /auth/me:
+    get:
+      summary: Ambil profil pengguna aktif (FR-04)
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200': { description: Profil pengguna }
+    patch:
+      summary: Ubah nama tampil (FR-04)
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200': { description: Profil diperbarui }
+  /auth/password:
+    patch:
+      summary: Ubah password (FR-04)
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200': { description: Password diperbarui }
+  /reports:
+    post:
+      summary: Upload laporan kerusakan jalan multipart (FR-12, NFR-04 idempotensi)
+      security: [{ BearerAuth: [] }]
+      responses:
+        '201': { description: Laporan diterima }
+        '409': { description: Konflik payload UUID }
+        '422': { description: Validasi gagal }
+  /reports/mine:
+    get:
+      summary: Riwayat laporan milik akun aktif (FR-17)
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200': { description: Daftar laporan milik akun }
+  /timeline:
+    get:
+      summary: Timeline laporan publik dengan pagination dan filter (FR-21, FR-24)
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200': { description: Halaman timeline }
+  /timeline/{report_id}:
+    get:
+      summary: Detail laporan publik beserta tindak lanjut kronologis (FR-23)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: report_id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Detail laporan }
+        '404': { description: Laporan tidak ditemukan }
+  /followups:
+    post:
+      summary: Upload tindak lanjut laporan (FR-25, FR-26)
+      security: [{ BearerAuth: [] }]
+      responses:
+        '201': { description: Tindak lanjut diterima }
+        '409': { description: Konflik payload UUID }
+        '422': { description: Validasi gagal }
+  /history/mine:
+    get:
+      summary: Riwayat gabungan laporan dan tindak lanjut milik akun (FR-17)
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200': { description: Daftar riwayat gabungan }
+  /updates/followups:
+    get:
+      summary: Delta pembaruan tindak lanjut baru pada laporan milik akun (FR-28)
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200': { description: Daftar event tindak lanjut baru }
