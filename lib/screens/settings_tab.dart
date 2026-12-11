@@ -19,7 +19,9 @@ class _SettingsTabState extends State<SettingsTab> {
   bool _logoutPending = false;
 
   AuthController _getController() {
-    return widget.controller ?? context.maybeAuthController ?? AuthModule.controller;
+    return widget.controller ??
+        context.maybeAuthController ??
+        AuthModule.controller;
   }
 
   @override
@@ -32,7 +34,10 @@ class _SettingsTabState extends State<SettingsTab> {
     });
   }
 
-  Future<void> _handleLogout(BuildContext context, AuthController controller) async {
+  Future<void> _handleLogout(
+    BuildContext context,
+    AuthController controller,
+  ) async {
     if (_logoutPending) return;
     setState(() => _logoutPending = true);
     try {
@@ -42,7 +47,10 @@ class _SettingsTabState extends State<SettingsTab> {
     }
   }
 
-  Future<void> _checkQueueAndLogout(BuildContext context, AuthController controller) async {
+  Future<void> _checkQueueAndLogout(
+    BuildContext context,
+    AuthController controller,
+  ) async {
     // 1. Periksa jumlah item (laporan dan tindak lanjut) yang belum terkirim
     final int unsentCount;
     try {
@@ -50,7 +58,9 @@ class _SettingsTabState extends State<SettingsTab> {
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Gagal memeriksa antrean. Coba keluar lagi.')),
+        const SnackBar(
+          content: Text('Gagal memeriksa antrean. Coba keluar lagi.'),
+        ),
       );
       return;
     }
@@ -76,7 +86,7 @@ class _SettingsTabState extends State<SettingsTab> {
             ),
             content: Text(
               'Terdapat $unsentCount laporan / tindak lanjut yang belum terkirim ke server '
-              '(status Draft, Menunggu Sinyal, atau Gagal).\n\n'
+              '(status Draft, Menunggu Sinyal, Mengirim, atau Gagal Terkirim).\n\n'
               'Jika Anda keluar sekarang, data lokal tersebut akan dihapus secara permanen dari perangkat.',
               style: const TextStyle(height: 1.4, fontSize: 14),
             ),
@@ -114,7 +124,9 @@ class _SettingsTabState extends State<SettingsTab> {
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pembersihan data lokal gagal. Coba keluar lagi.')),
+        const SnackBar(
+          content: Text('Pembersihan data lokal gagal. Coba keluar lagi.'),
+        ),
       );
       return;
     }
@@ -246,7 +258,9 @@ class _SettingsTabState extends State<SettingsTab> {
                 width: double.infinity,
                 child: OutlinedButton(
                   key: const Key('settings-logout-btn'),
-                  onPressed: _logoutPending ? null : () => _handleLogout(context, controller),
+                  onPressed: _logoutPending
+                      ? null
+                      : () => _handleLogout(context, controller),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.danger,
                     backgroundColor: const Color(0xFFFEF2F2),
@@ -318,7 +332,11 @@ class _SettingsItem extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right, size: 18, color: AppColors.textMuted),
+            const Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: AppColors.textMuted,
+            ),
           ],
         ),
       ),

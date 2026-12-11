@@ -23,7 +23,9 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
 
   AuthController _getController() {
-    return widget.controller ?? context.maybeAuthController ?? AuthModule.controller;
+    return widget.controller ??
+        context.maybeAuthController ??
+        AuthModule.controller;
   }
 
   @override
@@ -53,19 +55,20 @@ class _LoginScreenState extends State<LoginScreen> {
     } else {
       final error = controller.errorMessage ?? 'Email atau password salah';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error),
-          backgroundColor: AppColors.danger,
-        ),
+        SnackBar(content: Text(error), backgroundColor: AppColors.danger),
       );
     }
   }
 
-  InputDecoration _decoration(String label, IconData icon, {Widget? suffixIcon}) {
+  InputDecoration _decoration(
+    String label,
+    IconData icon, {
+    Widget? suffixIcon,
+  }) {
     OutlineInputBorder border(Color color) => OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: color),
-        );
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: color),
+    );
     return InputDecoration(
       labelText: label,
       prefixIcon: Icon(icon, size: 20),
@@ -81,6 +84,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final controller = _getController();
+
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -94,7 +99,46 @@ class _LoginScreenState extends State<LoginScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const _Branding(),
-                        const SizedBox(height: 36),
+                        const SizedBox(height: 24),
+                        ListenableBuilder(
+                          listenable: controller,
+                          builder: (context, _) {
+                            if (!controller.requiresReauth) {
+                              return const SizedBox(height: 12);
+                            }
+                            return Container(
+                              key: const Key('session-expired-banner'),
+                              margin: const EdgeInsets.only(bottom: 20),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppColors.warningBg,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: AppColors.warning),
+                              ),
+                              child: const Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    color: AppColors.warningText,
+                                    size: 20,
+                                  ),
+                                  SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      'Sesi Anda telah berakhir. Masuk kembali untuk melanjutkan pengiriman data lokal — draft dan antrean Anda tetap aman.',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        height: 1.4,
+                                        color: AppColors.warningText,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
                         Form(
                           key: _formKey,
                           autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -105,8 +149,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                 key: const Key('login-email'),
                                 controller: _emailController,
                                 keyboardType: TextInputType.emailAddress,
-                                decoration:
-                                    _decoration('Email', Icons.mail_outline),
+                                decoration: _decoration(
+                                  'Email',
+                                  Icons.mail_outline,
+                                ),
                                 validator: Validators.email,
                               ),
                               const SizedBox(height: 16),
@@ -146,8 +192,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                           color: Colors.white,
                                         ),
                                       )
-                                    : const Icon(Icons.login,
-                                        size: 20, color: Colors.white),
+                                    : const Icon(
+                                        Icons.login,
+                                        size: 20,
+                                        color: Colors.white,
+                                      ),
                                 background: AppColors.primary,
                                 foreground: Colors.white,
                                 onTap: _isLoading ? () {} : _submit,
@@ -171,7 +220,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             TextButton(
                               key: const Key('to-register-btn'),
                               onPressed: () {
-                                Navigator.pushNamed(context, AppRoutes.register);
+                                Navigator.pushNamed(
+                                  context,
+                                  AppRoutes.register,
+                                );
                               },
                               child: const Text(
                                 'Daftar Sekarang',

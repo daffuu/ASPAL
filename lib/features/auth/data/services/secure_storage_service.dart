@@ -9,7 +9,7 @@ import '../../domain/models/auth_session.dart';
 /// Password akun tidak pernah disimpan di sini maupun di penyimpanan lokal mana pun.
 class SecureStorageService {
   SecureStorageService({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? const FlutterSecureStorage();
 
   final FlutterSecureStorage _storage;
 
@@ -20,8 +20,8 @@ class SecureStorageService {
   static const String keyRefreshToken = 'refresh_token';
   static const String keyTokenExpiresAt = 'token_expires_at';
   static const String keyLoggedInAt = 'logged_in_at';
-  static const String keyOfflineSessionExpiresAt =
-      'offline_session_expires_at';
+  static const String keyOfflineSessionExpiresAt = 'offline_session_expires_at';
+  static const String keySessionGeneration = 'session_generation';
 
   static const List<String> allSessionKeys = [
     keyUserId,
@@ -32,6 +32,7 @@ class SecureStorageService {
     keyTokenExpiresAt,
     keyLoggedInAt,
     keyOfflineSessionExpiresAt,
+    keySessionGeneration,
   ];
 
   /// Menyimpan seluruh informasi sesi ke secure storage.
@@ -51,8 +52,9 @@ class SecureStorageService {
     final refreshToken = await _storage.read(key: keyRefreshToken);
     final tokenExpiresAt = await _storage.read(key: keyTokenExpiresAt);
     final loggedInAt = await _storage.read(key: keyLoggedInAt);
-    final offlineSessionExpiresAt =
-        await _storage.read(key: keyOfflineSessionExpiresAt);
+    final offlineSessionExpiresAt = await _storage.read(
+      key: keyOfflineSessionExpiresAt,
+    );
 
     if (userId == null ||
         accessToken == null ||
@@ -65,6 +67,7 @@ class SecureStorageService {
 
     final displayName = await _storage.read(key: keyDisplayName) ?? '';
     final email = await _storage.read(key: keyEmail) ?? '';
+    final sessionGenerationRaw = await _storage.read(key: keySessionGeneration);
 
     return AuthSession(
       userId: userId,
@@ -75,6 +78,7 @@ class SecureStorageService {
       tokenExpiresAt: DateTime.parse(tokenExpiresAt),
       loggedInAt: DateTime.parse(loggedInAt),
       offlineSessionExpiresAt: DateTime.parse(offlineSessionExpiresAt),
+      sessionGeneration: int.tryParse(sessionGenerationRaw ?? '') ?? 1,
     );
   }
 
@@ -84,6 +88,7 @@ class SecureStorageService {
     required String refreshToken,
     required DateTime tokenExpiresAt,
     DateTime? offlineSessionExpiresAt,
+    int? sessionGeneration,
   }) async {
     await _storage.write(key: keyAccessToken, value: accessToken);
     await _storage.write(key: keyRefreshToken, value: refreshToken);
@@ -95,6 +100,12 @@ class SecureStorageService {
       await _storage.write(
         key: keyOfflineSessionExpiresAt,
         value: offlineSessionExpiresAt.toIso8601String(),
+      );
+    }
+    if (sessionGeneration != null) {
+      await _storage.write(
+        key: keySessionGeneration,
+        value: sessionGeneration.toString(),
       );
     }
   }
