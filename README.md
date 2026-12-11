@@ -1,48 +1,61 @@
-# ASPAL
+# ASPAL (Aplikasi Survei Pelaporan Akses Lalu-lintas)
 
-ASPAL (Aplikasi Survei Pelaporan Akses Lalu-lintas) adalah aplikasi Flutter Android untuk mencatat kerusakan jalan. Tab **Lapor** menyimpan draf per akun di SQLite. Tab **Riwayat** membaca laporan tersebut, termasuk saat perangkat offline.
+ASPAL adalah aplikasi Flutter Android berbasis *offline-first* untuk mencatat kerusakan infrastruktur jalan. Tab **Lapor** menyimpan draf per akun di SQLite. Tab **Riwayat** membaca laporan tersebut, termasuk saat perangkat offline.
 
-## Mode pengembangan G0 — MOCK lokal
+## Mode Pengembangan Lokal (Mock Auth & SQLite)
 
-Saat aplikasi dijalankan, `AuthModule` memakai `MockAuthRemoteDataSource` di memori. Gunakan formulir **Daftar** untuk membuat akun uji dengan data fiktif. Registri akun mock hanya hidup selama proses aplikasi berjalan. Sesi perangkat memakai secure storage dan draf memakai SQLite. Setup ini dapat dijalankan tanpa konfigurasi server atau kunci API.
+Saat aplikasi dijalankan, `AuthModule` memakai `MockAuthRemoteDataSource` di memori. Gunakan formulir **Daftar** untuk membuat akun uji dengan data fiktif. Sesi perangkat memakai `flutter_secure_storage` dan draf memakai SQLite.
 
-**Dasbor** menampilkan laporan contoh. Indikator online di header dapat diubah manual. **Kirim** pada laporan yang lengkap mengubah status lokal menjadi **Menunggu Sinyal**. Upload, timeline server, dan mock pada lapisan HTTP masih menunggu fase integrasi.
+**Dasbor** saat ini masih menampilkan laporan contoh dari `lib/data/report_repository.dart` (membuka `/detail` melalui `DetailScreen` di `lib/screens/merged_riwayat_screen.dart`). Tab **Riwayat** memakai `MyReportHistory` dan repository SQLite di `lib/features/reports/`.
 
-## Setup Android
+## Struktur Utama Proyek
 
-1. Gunakan Flutter stable 3.47.4 dengan Dart 3.13.3 untuk mereproduksi baseline. Tambahkan direktori `bin` Flutter ke `PATH`.
-2. Siapkan JDK 17 dan Android SDK dengan SDK Platform 36, Build-Tools 36.0.0, Platform-Tools, dan Command-line Tools. Dari direktori yang berisi `pubspec.yaml`, periksa SDK dan ambil dependensi sesuai `pubspec.lock`.
+- `lib/main.dart`, `lib/app_modules.dart` — Entry point dan inisialisasi modul (`AuthModule`, `ReportsModule`, `LocalNotificationService`).
+- `lib/routes/app_routes.dart` — Rute aplikasi beserta *auth guard*.
+- `lib/core/contracts/` — Kontrak lintas modul P0 (`SessionPort`, `ApiClient`, `ConnectivityPort`, `QueueAdapter`, `SyncPort`, `StorageQuotaPort`, `AccountDataPort`, `HistoryPort`, `NotificationPort`, `UpdateCheckPort`) dan DTO bersama.
+- `lib/core/database/` — Konfigurasi SQLite (`AppDatabase`) dengan alokasi `v1` (baseline), `v2` (Hasyfi), `v3` (Daffa).
+- `lib/core/notifications/` — Layanan notifikasi lokal Android (`flutter_local_notifications`).
+- `lib/features/auth/` — Modul autentikasi & manajemen sesi.
+- `lib/features/reports/` — Modul pelaporan offline, kamera/galeri, GPS, kompresi foto (≤ 2 MB), SQLite per akun, dan peta (`flutter_map`).
+- `docs/openapi_v1.yaml` — Kontrak OpenAPI v1 untuk integrasi mobile dan backend.
+- `backend/` — Fondasi minimum FastAPI, SQLAlchemy, Alembic, dan konfigurasi Docker Compose MySQL 8.4.
+- `test/support/` — Fake ports dan fixture pengujian bersama.
 
+## Setup Flutter & Android
+
+1. Gunakan Flutter stable `3.47.4` (Dart `3.13.3`), JDK 17, dan Android SDK (minimal API 26+).
+2. Periksa lingkungan dan unduh dependensi:
    ```sh
-   flutter --version
    flutter doctor -v
    flutter pub get
    ```
-
-3. Jika doctor melaporkan lisensi Android tertunda, jalankan `flutter doctor --android-licenses`, tinjau lisensinya, lalu periksa kembali dengan `flutter doctor -v`.
-4. Hubungkan perangkat Android dengan USB debugging dan izinkan koneksi dari komputer, atau nyalakan emulator melalui Device Manager. Cari ID Android, lalu ganti `ID_ANDROID` pada perintah berikut dengan ID tersebut.
-
+3. Jalankan analisis statis dan pengujian:
+   ```sh
+   flutter analyze --no-pub
+   flutter test --no-pub
+   ```
+4. Jalankan di perangkat/emulator Android:
    ```sh
    flutter devices
-   flutter run -d ID_ANDROID
+   flutter run -d <ID_ANDROID>
    ```
 
-## Menjalankan pengujian
+## Menjalankan Backend FastAPI & MySQL Lokal
 
-Dari root proyek, jalankan analisis statis, test laporan, lalu seluruh suite (auth dan laporan). Unit test dan widget test berjalan di komputer pengembang. Test penyimpanan memakai SQLite melalui `sqflite_common_ffi`.
-
-```sh
-flutter analyze
-flutter test test/features/reports
-flutter test
-```
-
-Untuk cek manual di Android, daftar dengan akun uji, lalu buka sebuah kartu **Dasbor** dan kembali. Di tab **Lapor**, simpan draf yang belum lengkap. Buka **Riwayat**, pilih filter **Draft**, lalu buka kembali draf setelah aplikasi ditutup dan dijalankan ulang dengan sesi yang sama. Lengkapi foto, kategori, dan koordinat, lalu tekan **Kirim**. Laporan seharusnya berpindah ke **Menunggu Sinyal** dan terkunci untuk pengeditan.
-
-## Baseline G0 — 11 Desember 2026
-
-`flutter doctor -v` mendeteksi Flutter stable 3.47.4 dan Dart 3.13.3 pada Windows. Pemeriksaan toolchain Android mencapai batas waktu 4 menit 30 detik, sehingga status lisensi SDK belum terverifikasi. Doctor juga melaporkan Visual Studio untuk build desktop Windows belum terpasang. `adb devices -l` tidak menampilkan target Android. Skenario manual di atas belum dijalankan pada perangkat.
-
-Pada branch `hasyfi`, commit `736f733`, `flutter pub get` berhasil dengan `pubspec.lock` yang sama. Analyzer bersih. Seluruh 28 test target laporan lulus, termasuk membuka kembali SQLite dan memeriksa isolasi akun. Seluruh 89 test klien lulus. Widget test peta mencatat HTTP 400 untuk tile OSM. Tampilan tile pada perangkat masih perlu diuji.
-
-Saat menelusuri Dasbor, mulai dari `HomeShell` → `DashboardTab`. Kartu membaca data contoh dari `lib/data/report_repository.dart` dan membuka `/detail`, yang memakai `DetailScreen` di `lib/screens/merged_riwayat_screen.dart`. Untuk menelusuri draf pengguna, buka tab **Riwayat** yang memakai `MyReportHistory` dan repository SQLite di `features/reports`.
+1. Salin `backend/.env.example` menjadi `backend/.env` dan sesuaikan nilainya (jangan pernah commit `.env` atau secret ke repository).
+2. Jalankan MySQL 8.4 lokal menggunakan Docker Compose:
+   ```sh
+   cd backend
+   docker compose up -d mysql
+   ```
+3. Pasang dependensi Python dan jalankan migrasi Alembic:
+   ```sh
+   pip install -r requirements.txt
+   alembic upgrade head
+   ```
+4. Jalankan server FastAPI lokal dan pengujian backend:
+   ```sh
+   uvicorn app.main:app --reload --port 8000
+   python -m pytest -q
+   ```
+5. Endpoint health check tersedia di `GET http://localhost:8000/api/v1/health`.
