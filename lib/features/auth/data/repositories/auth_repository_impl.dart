@@ -6,6 +6,7 @@ import '../../domain/models/auth_session.dart';
 import '../../domain/models/logout_result.dart';
 import '../../domain/models/user.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../datasources/api_auth_remote_data_source.dart';
 import '../datasources/auth_local_data_source.dart';
 import '../datasources/auth_remote_data_source.dart';
 
@@ -53,7 +54,9 @@ class AuthRepositoryImpl implements AuthRepository {
 
   void _emitSession(AuthSession? session) {
     if (!_sessionChangesController.isClosed) {
-      _sessionChangesController.add(session?.toSessionSnapshot());
+      _sessionChangesController.add(
+        session?.toSessionSnapshot(logoutEpoch: _logoutEpoch),
+      );
     }
   }
 
@@ -85,7 +88,7 @@ class AuthRepositoryImpl implements AuthRepository {
       await _expireOfflineSession(session);
       return null;
     }
-    return session.toSessionSnapshot();
+    return session.toSessionSnapshot(logoutEpoch: _logoutEpoch);
   }
 
   Future<void> _expireOfflineSession(AuthSession session) async {
@@ -396,9 +399,11 @@ class AuthRepositoryImpl implements AuthRepository {
     }
 
     try {
-      final user = await runWithSingleRetryOnUnauthorized(
-        (accessToken) => _remote.getProfile(accessToken: accessToken),
-      );
+      final user = _remote is ApiAuthRemoteDataSource
+          ? await _remote.getProfile(accessToken: session.accessToken)
+          : await runWithSingleRetryOnUnauthorized(
+              (accessToken) => _remote.getProfile(accessToken: accessToken),
+            );
       final latestSession = await _local.getSession();
       if (latestSession != null && latestSession.userId == user.userId) {
         await _local.saveProfileCache(user);
@@ -422,12 +427,17 @@ class AuthRepositoryImpl implements AuthRepository {
       throw const InvalidTokenException('Tidak ada sesi aktif');
     }
 
-    final updated = await runWithSingleRetryOnUnauthorized(
-      (accessToken) => _remote.updateProfile(
-        accessToken: accessToken,
-        displayName: displayName,
-      ),
-    );
+    final updated = _remote is ApiAuthRemoteDataSource
+        ? await _remote.updateProfile(
+            accessToken: session.accessToken,
+            displayName: displayName,
+          )
+        : await runWithSingleRetryOnUnauthorized(
+            (accessToken) => _remote.updateProfile(
+              accessToken: accessToken,
+              displayName: displayName,
+            ),
+          );
 
     await _local.updateDisplayName(updated.displayName);
     return updated;
@@ -443,13 +453,21 @@ class AuthRepositoryImpl implements AuthRepository {
       throw const InvalidTokenException('Tidak ada sesi aktif');
     }
 
-    await runWithSingleRetryOnUnauthorized(
-      (accessToken) => _remote.updatePassword(
-        accessToken: accessToken,
+    if (_remote is ApiAuthRemoteDataSource) {
+      await _remote.updatePassword(
+        accessToken: session.accessToken,
         currentPassword: currentPassword,
         newPassword: newPassword,
-      ),
-    );
+      );
+    } else {
+      await runWithSingleRetryOnUnauthorized(
+        (accessToken) => _remote.updatePassword(
+          accessToken: accessToken,
+          currentPassword: currentPassword,
+          newPassword: newPassword,
+        ),
+      );
+    }
   }
 
   @override

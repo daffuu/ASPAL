@@ -33,6 +33,7 @@ abstract interface class ApiClient {
     String path, {
     Map<String, String>? query,
     Object? body,
+    Map<String, String>? headers,
     bool auth = true,
   });
 
@@ -78,6 +79,13 @@ abstract interface class QueueAdapter {
   Future<int> recoverExpiredClaims(String userId, DateTime now);
 
   Future<int> countPending(String userId);
+}
+
+/// Ekstensi opsional [QueueAdapter] untuk retry item gagal & statistik antrean.
+abstract interface class ManageableQueueAdapter implements QueueAdapter {
+  Future<bool> requeueFailed(String userId, String clientUuid);
+
+  Future<int> countFailed(String userId);
 }
 
 /// Port orkestrasi Sync Engine tunggal (Pemilik implementasi: Ikhsan).

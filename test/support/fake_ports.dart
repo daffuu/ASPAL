@@ -83,6 +83,7 @@ class FakeApiClient implements ApiClient {
     String path, {
     Map<String, String>? query,
     Object? body,
+    Map<String, String>? headers,
     bool auth = true,
   }) async {
     calls.add('$method $path');
@@ -135,7 +136,7 @@ class FakeConnectivityPort implements ConnectivityPort {
   Future<void> dispose() => _controller.close();
 }
 
-class FakeQueueAdapter implements QueueAdapter {
+class FakeQueueAdapter implements ManageableQueueAdapter {
   FakeQueueAdapter(this.kind, {List<QueueItem>? initialItems}) {
     if (initialItems != null) {
       for (final item in initialItems) {
@@ -285,6 +286,36 @@ class FakeQueueAdapter implements QueueAdapter {
               i.userId == userId && i.syncStatus == SyncStatus.menungguSinyal,
         )
         .length;
+  }
+
+  @override
+  Future<int> countFailed(String userId) async {
+    return _items.values
+        .where(
+          (i) => i.userId == userId && i.syncStatus == SyncStatus.gagalTerkirim,
+        )
+        .length;
+  }
+
+  @override
+  Future<bool> requeueFailed(String userId, String clientUuid) async {
+    final existing = _items[clientUuid];
+    if (existing == null ||
+        existing.userId != userId ||
+        existing.syncStatus != SyncStatus.gagalTerkirim) {
+      return false;
+    }
+    _items[clientUuid] = QueueItem(
+      kind: existing.kind,
+      clientUuid: existing.clientUuid,
+      userId: existing.userId,
+      syncStatus: SyncStatus.menungguSinyal,
+      payload: existing.payload,
+      photoPath: existing.photoPath,
+      retryCount: 0,
+      createdAt: existing.createdAt,
+    );
+    return true;
   }
 }
 

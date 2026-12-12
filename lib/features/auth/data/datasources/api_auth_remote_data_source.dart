@@ -129,7 +129,14 @@ class ApiAuthRemoteDataSource implements AuthRemoteDataSource {
   @override
   Future<void> logout({required String accessToken}) async {
     try {
-      await apiClient.request('POST', _path('/auth/logout'), auth: true);
+      await apiClient.request(
+        'POST',
+        _path('/auth/logout'),
+        headers: accessToken.isNotEmpty
+            ? {'Authorization': 'Bearer $accessToken'}
+            : null,
+        auth: false,
+      );
     } on ApiFailure catch (failure) {
       throw _mapFailure(failure);
     }

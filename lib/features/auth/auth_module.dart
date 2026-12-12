@@ -85,6 +85,7 @@ class AuthModule {
     AuthController? customController,
     AccountLocalDataGateway? customGateway,
     AccountDataPort? customAccountDataPort,
+    List<AccountDataPort>? accountDataPorts,
     SyncPort? syncPort,
     ApiClient? apiClient,
     AuthRemoteDataSource? customRemoteDataSource,
@@ -95,13 +96,16 @@ class AuthModule {
       gateway.registerGateway(customGateway);
     }
 
-    if (!accountDataPort.ports.contains(_gatewayPortAdapter)) {
-      accountDataPort.registerPort(_gatewayPortAdapter);
-    }
-
-    if (customAccountDataPort != null) {
+    if (accountDataPorts != null) {
+      accountDataPort.clearPorts();
+      for (final port in accountDataPorts) {
+        accountDataPort.registerPort(port);
+      }
+    } else if (customAccountDataPort != null) {
       accountDataPort.clearPorts();
       accountDataPort.registerPort(customAccountDataPort);
+    } else if (!accountDataPort.ports.contains(_gatewayPortAdapter)) {
+      accountDataPort.registerPort(_gatewayPortAdapter);
     }
 
     if (customRepository != null && customController != null) {
@@ -128,10 +132,6 @@ class AuthModule {
     } else if (apiClient != null) {
       remoteDataSource = ApiAuthRemoteDataSource(apiClient: apiClient);
     } else {
-      assert(
-        useMockRemote || apiClient == null,
-        'Gunakan ApiClient nyata untuk mode produksi',
-      );
       remoteDataSource = MockAuthRemoteDataSource();
     }
 

@@ -48,13 +48,17 @@ class AuthSession {
     return User(userId: userId, displayName: displayName, email: email);
   }
 
-  SessionSnapshot toSessionSnapshot({bool isAuthenticated = true}) {
+  SessionSnapshot toSessionSnapshot({
+    bool isAuthenticated = true,
+    int? logoutEpoch,
+  }) {
     return SessionSnapshot(
       userId: userId,
       accessTokenExpiresAt: tokenExpiresAt,
       offlineSessionExpiresAt: offlineSessionExpiresAt,
       sessionGeneration: sessionGeneration,
       isAuthenticated: isAuthenticated,
+      logoutEpoch: logoutEpoch,
     );
   }
 

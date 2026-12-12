@@ -20,12 +20,38 @@ class HttpApiClient implements ApiClient {
   final http.Client _httpClient;
   final Duration timeout;
 
+  /// Origin server tanpa suffix `/api/v1` (untuk resolve URL media `/api/v1/...`).
+  String get originBaseUrl {
+    final trimmed = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    if (trimmed.endsWith('/api/v1')) {
+      return trimmed.substring(0, trimmed.length - '/api/v1'.length);
+    }
+    return trimmed;
+  }
+
   Uri _buildUri(String path, [Map<String, String>? query]) {
     final normalizedBase = baseUrl.endsWith('/')
         ? baseUrl.substring(0, baseUrl.length - 1)
         : baseUrl;
     final normalizedPath = path.startsWith('/') ? path : '/$path';
-    final uri = Uri.parse('$normalizedBase$normalizedPath');
+
+    final String fullUrl;
+    if (normalizedBase.endsWith('/api/v1')) {
+      if (normalizedPath.startsWith('/api/v1/')) {
+        fullUrl = '$originBaseUrl$normalizedPath';
+      } else {
+        fullUrl = '$normalizedBase$normalizedPath';
+      }
+    } else if (normalizedPath == '/health' ||
+        normalizedPath.startsWith('/api/v1/')) {
+      fullUrl = '$normalizedBase$normalizedPath';
+    } else {
+      fullUrl = '$normalizedBase/api/v1$normalizedPath';
+    }
+
+    final uri = Uri.parse(fullUrl);
     return query == null || query.isEmpty
         ? uri
         : uri.replace(queryParameters: query);
@@ -37,28 +63,34 @@ class HttpApiClient implements ApiClient {
     String path, {
     Map<String, String>? query,
     Object? body,
+    Map<String, String>? headers,
     bool auth = true,
   }) async {
+    final hasExplicitAuth =
+        headers != null &&
+        headers.keys.any((k) => k.toLowerCase() == 'authorization');
     return _executeWithRefresh(
-      auth: auth,
-      allowRefresh: auth && !path.endsWith('/auth/refresh'),
+      auth: auth && !hasExplicitAuth,
+      allowRefresh:
+          auth && !hasExplicitAuth && !path.endsWith('/auth/refresh'),
       send: (token) async {
         final uri = _buildUri(path, query);
-        final headers = <String, String>{
+        final reqHeaders = <String, String>{
           'Accept': 'application/json',
           if (body != null) 'Content-Type': 'application/json',
           if (token != null) 'Authorization': 'Bearer $token',
+          ...?headers,
         };
         final encodedBody = body == null
             ? null
             : (body is String ? body : jsonEncode(body));
         final req = http.Request(method.toUpperCase(), uri)
-          ..headers.addAll(headers);
+          ..headers.addAll(reqHeaders);
         if (encodedBody != null) {
           req.body = encodedBody;
         }
         final streamed = await _httpClient.send(req).timeout(timeout);
-        return http.Response.fromStream(streamed);
+        return http.Response.fromStream(streamed).timeout(timeout);
       },
     );
   }
@@ -88,7 +120,7 @@ class HttpApiClient implements ApiClient {
           );
         }
         final streamed = await _httpClient.send(req).timeout(timeout);
-        return http.Response.fromStream(streamed);
+        return http.Response.fromStream(streamed).timeout(timeout);
       },
     );
   }
@@ -141,12 +173,46 @@ class HttpApiClient implements ApiClient {
         message: 'Tidak dapat terhubung ke server.',
         kind: ApiFailureKind.transient,
       );
+    } on HandshakeException {
+      throw const ApiFailure(
+        code: 'TLS_ERROR',
+        message: 'Koneksi aman ke server gagal dibuat.',
+        kind: ApiFailureKind.transient,
+      );
+    } on TlsException {
+      throw const ApiFailure(
+        code: 'TLS_ERROR',
+        message: 'Koneksi aman ke server gagal dibuat.',
+        kind: ApiFailureKind.transient,
+      );
+    } on FileSystemException {
+      throw const ApiFailure(
+        code: 'LOCAL_FILE_MISSING',
+        message: 'File foto lokal tidak ditemukan di perangkat.',
+        kind: ApiFailureKind.permanent,
+      );
     } on http.ClientException {
       throw const ApiFailure(
         code: 'NETWORK_ERROR',
         message: 'Gangguan koneksi jaringan.',
         kind: ApiFailureKind.transient,
       );
+    }
+  }
+
+  Duration? _parseRetryAfter(Map<String, String> headers) {
+    final raw = headers['retry-after']?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    final seconds = int.tryParse(raw);
+    if (seconds != null) {
+      return seconds > 0 ? Duration(seconds: seconds) : Duration.zero;
+    }
+    try {
+      final target = HttpDate.parse(raw).toUtc();
+      final diff = target.difference(DateTime.now().toUtc());
+      return diff.isNegative ? Duration.zero : diff;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -175,6 +241,7 @@ class HttpApiClient implements ApiClient {
     final message =
         decoded?['message']?.toString() ??
         'Permintaan gagal (${response.statusCode}).';
+    final retryAfter = _parseRetryAfter(response.headers);
 
     if (response.statusCode == 401) {
       throw ApiFailure(
@@ -184,12 +251,15 @@ class HttpApiClient implements ApiClient {
         httpStatus: 401,
       );
     }
-    if (response.statusCode == 429 || response.statusCode >= 500) {
+    if (response.statusCode == 408 ||
+        response.statusCode == 429 ||
+        response.statusCode >= 500) {
       throw ApiFailure(
         code: code,
         message: message,
         kind: ApiFailureKind.transient,
         httpStatus: response.statusCode,
+        retryAfter: retryAfter,
       );
     }
     throw ApiFailure(

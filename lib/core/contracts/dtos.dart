@@ -14,6 +14,7 @@ class SessionSnapshot {
     required this.offlineSessionExpiresAt,
     required this.sessionGeneration,
     this.isAuthenticated = true,
+    this.logoutEpoch,
   });
 
   final String userId;
@@ -21,6 +22,7 @@ class SessionSnapshot {
   final DateTime offlineSessionExpiresAt;
   final int sessionGeneration;
   final bool isAuthenticated;
+  final int? logoutEpoch;
 }
 
 /// Representasi item antrean lintas modul untuk Sync Engine.
@@ -92,12 +94,14 @@ class ApiFailure implements Exception {
     required this.message,
     required this.kind,
     this.httpStatus,
+    this.retryAfter,
   });
 
   final String code;
   final String message;
   final ApiFailureKind kind;
   final int? httpStatus;
+  final Duration? retryAfter;
 
   bool get isTransient => kind == ApiFailureKind.transient;
   bool get isPermanent => kind == ApiFailureKind.permanent;
@@ -121,11 +125,15 @@ class QueueState {
     this.pendingCount = 0,
     this.sendingCount = 0,
     this.failedCount = 0,
+    this.batchSentCount = 0,
+    this.batchFailedCount = 0,
   });
 
   final int pendingCount;
   final int sendingCount;
   final int failedCount;
+  final int batchSentCount;
+  final int batchFailedCount;
 
   int get totalUnsent => pendingCount + sendingCount + failedCount;
 }
