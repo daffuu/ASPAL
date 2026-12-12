@@ -53,4 +53,10 @@ ANALISIS_PROGRESS.md
 PRD_ASPAL.MD
 ISSUE_ASPAL.md
 *.md
+*.MD
 !README.md
+
+# Backend Python local artifacts
+backend/.venv/
+**/__pycache__/
+.pytest_cache/
