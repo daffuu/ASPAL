@@ -56,12 +56,6 @@ abstract interface class ConnectivityPort {
 abstract interface class QueueAdapter {
   SyncKind get kind;
 
-  Future<List<QueueItem>> claimDue(
-    String userId,
-    DateTime now,
-    Duration lease,
-  ) => throw UnimplementedError();
-
   Future<QueueClaim?> claimNextDue(
     String userId,
     DateTime now,

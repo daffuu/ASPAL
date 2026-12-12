@@ -159,12 +159,13 @@ class FakeQueueAdapter implements QueueAdapter {
   QueueItem? get(String uuid) => _items[uuid];
 
   @override
-  Future<List<QueueItem>> claimDue(
+  Future<QueueClaim?> claimNextDue(
     String userId,
     DateTime now,
     Duration lease,
+    int sessionGeneration,
   ) async {
-    return _items.values
+    final due = _items.values
         .where(
           (i) =>
               i.userId == userId &&
@@ -172,16 +173,6 @@ class FakeQueueAdapter implements QueueAdapter {
               (i.nextRetryAt == null || !i.nextRetryAt!.isAfter(now)),
         )
         .toList();
-  }
-
-  @override
-  Future<QueueClaim?> claimNextDue(
-    String userId,
-    DateTime now,
-    Duration lease,
-    int sessionGeneration,
-  ) async {
-    final due = await claimDue(userId, now, lease);
     if (due.isEmpty) return null;
     final first = due.first;
     final updated = QueueItem(
