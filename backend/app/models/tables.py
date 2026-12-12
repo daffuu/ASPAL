@@ -48,7 +48,7 @@ class ReportTable(Base):
     gps_accuracy: Mapped[float | None] = mapped_column(Float)
     gps_source: Mapped[str] = mapped_column(String(20), nullable=False)
     road_condition: Mapped[str] = mapped_column(String(32), default="MASIH_RUSAK", index=True)
-    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True).with_variant(DATETIME(fsp=6), "mysql"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True).with_variant(DATETIME(fsp=6), "mysql"), default=utc_now, index=True)
 
 
@@ -65,7 +65,7 @@ class FollowupTable(Base):
     road_condition: Mapped[str] = mapped_column(String(32), nullable=False)
     request_hash: Mapped[str | None] = mapped_column(String(64))
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True).with_variant(DATETIME(fsp=6), "mysql"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True).with_variant(DATETIME(fsp=6), "mysql"), default=utc_now, index=True)
 
 

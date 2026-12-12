@@ -622,3 +622,46 @@ def test_b5d_write_media_rollback_same_uuid_different_users_and_followup_paginat
             is None
         )
 
+
+def test_b5d_road_condition_follows_server_reception_time_not_client_clock(env):
+    client = env["client"]
+    engine = env["engine"]
+    user_a, user_b = env["user_a"], env["user_b"]
+    report_id = _seed_report(engine, user_a, server_report_id="srv-rpt-sync-order")
+
+    # Followup 1 dikirim duluan dengan jam klien jauh di masa depan (clock skew).
+    r1 = client.post(
+        f"/api/v1/reports/{report_id}/followups",
+        data={
+            "data": json.dumps(
+                {
+                    "followup_id": str(uuid4()),
+                    "road_condition": "SEDANG_DIPERBAIKI",
+                    "created_at": "2099-01-01T00:00:00Z",
+                }
+            )
+        },
+        headers={"x-test-user": user_b},
+    )
+    assert r1.status_code == 201
+
+    # Followup 2 dibuat offline dengan created_at lebih lama, tapi diterima server belakangan.
+    r2 = client.post(
+        f"/api/v1/reports/{report_id}/followups",
+        data={
+            "data": json.dumps(
+                {
+                    "followup_id": str(uuid4()),
+                    "road_condition": "SUDAH_DIPERBAIKI",
+                    "created_at": "2026-12-01T00:00:00Z",
+                }
+            )
+        },
+        headers={"x-test-user": user_b},
+    )
+    assert r2.status_code == 201
+
+    detail = client.get(f"/api/v1/reports/{report_id}", headers={"x-test-user": user_a}).json()
+    assert detail["road_condition"] == "SUDAH_DIPERBAIKI"
+
+

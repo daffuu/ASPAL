@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.core.database import Base
+from app.core.database import Base, get_db
 from app.main import create_app
 from app.models import tables  # noqa: F401
 
@@ -19,7 +19,9 @@ def test_jwt_secret(monkeypatch):
 
 @pytest.fixture()
 def db_session():
-    engine = create_engine(os.getenv("ASPAL_TEST_DATABASE_URL", "sqlite+pysqlite:///:memory:"), future=True)
+    url = os.getenv("ASPAL_TEST_DATABASE_URL", "sqlite+pysqlite:///:memory:")
+    kwargs = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {}
+    engine = create_engine(url, future=True, **kwargs)
     assert engine.dialect.name == "sqlite" or engine.url.database.startswith("aspal_test_")
     Base.metadata.create_all(bind=engine)
     connection = engine.connect()
@@ -35,5 +37,14 @@ def db_session():
 
 
 @pytest.fixture()
-def client():
-    return TestClient(create_app())
+def client(db_session):
+    app = create_app()
+
+    def _override_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override_db
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()

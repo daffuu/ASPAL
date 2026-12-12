@@ -34,6 +34,7 @@ VALID_CONDITIONS = {"MASIH_RUSAK", "SEDANG_DIPERBAIKI", "SUDAH_DIPERBAIKI"}
 
 _event_lock = threading.Lock()
 _last_event_us = 0
+_last_synced_us = 0
 
 
 class FollowupUploadData(BaseModel):
@@ -54,6 +55,17 @@ def _iso_utc(dt: datetime) -> str:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC).isoformat()
     return dt.astimezone(UTC).isoformat()
+
+
+def _next_synced_at() -> datetime:
+    """Kembalikan waktu penerimaan server UTC monotonik (resolusi mikrodetik)."""
+    global _last_synced_us
+    now_us = int(datetime.now(UTC).timestamp() * 1_000_000)
+    with _event_lock:
+        if now_us <= _last_synced_us:
+            now_us = _last_synced_us + 1
+        _last_synced_us = now_us
+    return datetime.fromtimestamp(now_us / 1_000_000, tz=UTC)
 
 
 def _next_event_id(now: datetime) -> str:
@@ -183,7 +195,10 @@ def _recalculate_road_condition(db: Session, report: ReportTable) -> str:
     latest = db.scalar(
         select(FollowupTable)
         .where(FollowupTable.server_report_id == report.server_report_id)
-        .order_by(FollowupTable.created_at.desc(), FollowupTable.server_followup_id.desc())
+        .order_by(
+            func.coalesce(FollowupTable.synced_at, FollowupTable.created_at).desc(),
+            FollowupTable.server_followup_id.desc(),
+        )
         .limit(1)
     )
     condition = latest.road_condition if latest is not None else "MASIH_RUSAK"
@@ -422,7 +437,7 @@ def create_followup(
 
     fingerprint = _payload_fingerprint(report_id, body, content)
     request_hash = hashlib.sha256(body.model_dump_json(exclude={"server_report_id"}).encode() + fingerprint.encode()).hexdigest()
-    now = datetime.now(UTC)
+    now = _next_synced_at()
     followup = FollowupTable(
         server_followup_id=str(uuid4()),
         client_followup_id=str(body.followup_id),

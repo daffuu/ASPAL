@@ -18,7 +18,7 @@ def test_two_accounts_on_migrated_mysql():
         pytest.skip("Requires ASPAL_DATABASE_URL pointing to migrated aspal_test_* on MySQL 8.4")
     with engine.connect() as db:
         assert db.scalar(text("SELECT VERSION()")).startswith("8.4.")
-        assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0002_capture_metadata"
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0003_synced_at_precision"
 
     app = create_app()
     assert not app.dependency_overrides
