@@ -116,47 +116,87 @@ paths:
         '201': { description: Laporan diterima }
         '409': { description: Konflik payload UUID }
         '422': { description: Validasi gagal }
+    get:
+      summary: Timeline laporan publik dengan pagination dan filter (FR-21, FR-24)
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200': { description: Halaman timeline }
   /reports/mine:
     get:
       summary: Riwayat laporan milik akun aktif (FR-17)
       security: [{ BearerAuth: [] }]
       responses:
         '200': { description: Daftar laporan milik akun }
-  /timeline:
+  /reports/{id}:
     get:
-      summary: Timeline laporan publik dengan pagination dan filter (FR-21, FR-24)
-      security: [{ BearerAuth: [] }]
-      responses:
-        '200': { description: Halaman timeline }
-  /timeline/{report_id}:
-    get:
-      summary: Detail laporan publik beserta tindak lanjut kronologis (FR-23)
+      summary: Detail laporan publik beserta metadata kondisi jalan (FR-23)
       security: [{ BearerAuth: [] }]
       parameters:
         - in: path
-          name: report_id
+          name: id
           required: true
           schema: { type: string }
       responses:
         '200': { description: Detail laporan }
         '404': { description: Laporan tidak ditemukan }
-  /followups:
-    post:
-      summary: Upload tindak lanjut laporan (FR-25, FR-26)
+  /reports/{id}/followups:
+    get:
+      summary: Daftar tindak lanjut laporan secara kronologis (FR-23)
       security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Daftar tindak lanjut kronologis }
+        '404': { description: Laporan tidak ditemukan }
+    post:
+      summary: Upload tindak lanjut laporan multipart (FR-25, FR-26)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
       responses:
         '201': { description: Tindak lanjut diterima }
         '409': { description: Konflik payload UUID }
         '422': { description: Validasi gagal }
-  /history/mine:
+  /me/history:
     get:
       summary: Riwayat gabungan laporan dan tindak lanjut milik akun (FR-17)
       security: [{ BearerAuth: [] }]
       responses:
         '200': { description: Daftar riwayat gabungan }
-  /updates/followups:
+  /me/followup-updates:
     get:
       summary: Delta pembaruan tindak lanjut baru pada laporan milik akun (FR-28)
       security: [{ BearerAuth: [] }]
       responses:
         '200': { description: Daftar event tindak lanjut baru }
+  /media/{id}:
+    get:
+      summary: Unduh foto atau thumbnail milik akun dengan autentikasi
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: File media }
+        '403': { description: Bukan pemilik media }
+        '404': { description: Media tidak ditemukan }
+  /timeline/media/{id}:
+    get:
+      summary: Unduh foto atau thumbnail laporan/tindak lanjut publik dengan autentikasi
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: File media publik }
+        '404': { description: Media tidak ditemukan }
