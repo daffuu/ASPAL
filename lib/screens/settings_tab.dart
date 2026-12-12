@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/contracts/contracts.dart';
 import '../features/auth/auth_module.dart';
 import '../routes/app_routes.dart';
 import '../theme/app_theme.dart';
@@ -7,9 +8,26 @@ import 'change_password_screen.dart';
 import 'edit_profile_screen.dart';
 
 class SettingsTab extends StatefulWidget {
-  const SettingsTab({super.key, this.controller});
+  const SettingsTab({
+    super.key,
+    this.controller,
+    this.notificationService,
+    this.connectivityPort,
+    this.storageQuotaPort,
+    this.apiBaseUrl,
+    this.isMockMode = false,
+    this.deviceIdProvider,
+    this.onBeforeLogout,
+  });
 
   final AuthController? controller;
+  final NotificationService? notificationService;
+  final ConnectivityPort? connectivityPort;
+  final StorageQuotaPort? storageQuotaPort;
+  final String? apiBaseUrl;
+  final bool isMockMode;
+  final Future<String?> Function()? deviceIdProvider;
+  final Future<void> Function()? onBeforeLogout;
 
   @override
   State<SettingsTab> createState() => _SettingsTabState();
@@ -17,6 +35,7 @@ class SettingsTab extends StatefulWidget {
 
 class _SettingsTabState extends State<SettingsTab> {
   bool _logoutPending = false;
+  bool? _notificationsEnabled;
 
   AuthController _getController() {
     return widget.controller ??
@@ -31,7 +50,167 @@ class _SettingsTabState extends State<SettingsTab> {
     // Kemudian secara asinkron memperbarui profil jika online.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _getController().refreshProfile();
+      _refreshNotificationStatus();
     });
+  }
+
+  Future<void> _refreshNotificationStatus() async {
+    final service = widget.notificationService;
+    if (service == null) return;
+    final enabled = await service.areNotificationsEnabled();
+    if (mounted) {
+      setState(() => _notificationsEnabled = enabled);
+    }
+  }
+
+  Future<void> _showOfflineAndQuotaDialog(AuthController controller) async {
+    final userId = controller.currentUser?.userId;
+    final reachable = widget.connectivityPort != null
+        ? await widget.connectivityPort!.isServerReachable()
+        : !controller.isOffline;
+    QuotaUsage? quota;
+    if (userId != null && widget.storageQuotaPort != null) {
+      try {
+        quota = await widget.storageQuotaPort!.usage(userId);
+      } catch (_) {
+        quota = null;
+      }
+    }
+    if (!mounted) return;
+    final mbUsed = quota == null
+        ? '-'
+        : (quota.byteCount / (1000 * 1000)).toStringAsFixed(2);
+    final expiresAt = controller.currentSession?.offlineSessionExpiresAt
+        .toLocal();
+    final expiresLabel = expiresAt == null
+        ? '-'
+        : '${expiresAt.day.toString().padLeft(2, '0')}/'
+              '${expiresAt.month.toString().padLeft(2, '0')}/'
+              '${expiresAt.year}';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Mode Offline & Penyimpanan'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Koneksi server: ${reachable ? 'Terjangkau (Online)' : 'Tidak terjangkau (Offline)'}',
+            ),
+            const SizedBox(height: 8),
+            Text('Masa sesi offline hingga: $expiresLabel'),
+            const SizedBox(height: 8),
+            Text(
+              quota == null
+                  ? 'Batas antrean lokal: maks. 100 item / 500 MB.'
+                  : 'Antrean belum terkirim: ${quota.itemCount} / 100 item ($mbUsed / 500 MB).',
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'ASPAL otomatis menyimpan draf dan tindak lanjut di perangkat saat offline lalu menyinkronkannya ketika server terjangkau.',
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showPhotoQualityDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Kualitas & Retensi Foto'),
+        content: const Text(
+          'Setiap foto laporan dan tindak lanjut otomatis dikompresi maksimal 2 MB (2.000.000 byte) sebelum disimpan lokal.\n\n'
+          'Setelah terkirim dan receipt server tersimpan, foto asli di perangkat dibersihkan otomatis sementara thumbnail (maks. 320 px) tetap dipertahankan untuk riwayat.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Mengerti'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleNotificationTileTap() async {
+    final service = widget.notificationService;
+    if (service == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Notifikasi lokal berjalan untuk sync dan tindak lanjut.'),
+        ),
+      );
+      return;
+    }
+    final status = await service.ensurePermission(force: true);
+    final enabled = await service.areNotificationsEnabled();
+    if (!mounted) return;
+    setState(() => _notificationsEnabled = enabled);
+    final msg = switch (status) {
+      NotificationPermissionStatus.granted => 'Izin notifikasi lokal aktif.',
+      NotificationPermissionStatus.denied =>
+        'Izin notifikasi ditolak. Sinkronisasi tetap berjalan normal.',
+      NotificationPermissionStatus.unavailable =>
+        'Notifikasi runtime tidak tersedia pada perangkat ini.',
+      _ => 'Status notifikasi diperbarui.',
+    };
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _showAboutDialog() async {
+    String? deviceId;
+    try {
+      deviceId = await widget.deviceIdProvider?.call();
+    } catch (_) {
+      deviceId = null;
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tentang ASPAL'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'ASPAL v1.0.0\nAplikasi Survei Pelaporan Akses Lalu-lintas (Offline-First).',
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Mode Backend: ${widget.isMockMode ? 'Mock Lokal' : (widget.apiBaseUrl ?? 'Server ASPAL')}',
+              style: const TextStyle(fontSize: 12),
+            ),
+            if (deviceId != null && deviceId.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Device ID (audit): $deviceId',
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _handleLogout(
@@ -120,6 +299,7 @@ class _SettingsTabState extends State<SettingsTab> {
     // 3. Lakukan logout dan pembersihan data lokal akun
     final LogoutResult result;
     try {
+      await widget.onBeforeLogout?.call();
       result = await controller.logout();
     } catch (_) {
       if (!context.mounted) return;
@@ -216,38 +396,44 @@ class _SettingsTabState extends State<SettingsTab> {
                     ),
                     const Divider(height: 1, color: AppColors.border),
 
-                    // Item Pengaturan Tambahan (Legacy preserved)
+                    // Item Pengaturan Tambahan (aktif dengan info & aksi nyata)
                     _SettingsItem(
                       icon: Icons.cloud_off_outlined,
                       label: 'Mode Offline',
                       sub: controller.isOffline
-                          ? 'Aktif (Sesi lokal valid)'
-                          : 'Simpan laporan tanpa koneksi',
-                      onTap: () {},
+                          ? 'Offline (Sesi lokal valid)'
+                          : 'Offline-first & kuota penyimpanan lokal',
+                      onTap: () => _showOfflineAndQuotaDialog(controller),
                     ),
                     const Divider(height: 1, color: AppColors.border),
 
                     _SettingsItem(
                       icon: Icons.photo_camera_outlined,
                       label: 'Kualitas Foto',
-                      sub: 'Tinggi (Kompresi ≤ 2 MB)',
-                      onTap: () {},
+                      sub: 'Otomatis kompresi ≤ 2 MB & thumbnail',
+                      onTap: _showPhotoQualityDialog,
                     ),
                     const Divider(height: 1, color: AppColors.border),
 
                     _SettingsItem(
                       icon: Icons.notifications_none_outlined,
                       label: 'Notifikasi',
-                      sub: 'Aktif',
-                      onTap: () {},
+                      sub: _notificationsEnabled == null
+                          ? 'Ketuk untuk periksa izin notifikasi'
+                          : (_notificationsEnabled!
+                                ? 'Aktif (Sync & tindak lanjut)'
+                                : 'Nonaktif (Ketuk untuk aktifkan)'),
+                      onTap: _handleNotificationTileTap,
                     ),
                     const Divider(height: 1, color: AppColors.border),
 
                     _SettingsItem(
                       icon: Icons.info_outline,
                       label: 'Tentang Aplikasi',
-                      sub: 'ASPAL v1.0.0 (Modul Autentikasi)',
-                      onTap: () {},
+                      sub: widget.isMockMode
+                          ? 'ASPAL v1.0.0 (Mode Mock)'
+                          : 'ASPAL v1.0.0 (Terintegrasi)',
+                      onTap: _showAboutDialog,
                     ),
                   ],
                 ),

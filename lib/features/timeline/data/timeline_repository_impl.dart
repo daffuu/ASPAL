@@ -13,6 +13,7 @@ class TimelineRepositoryImpl implements TimelineRepository {
     required this._api,
     required this._session,
     required this._watermarks,
+    this.mediaBaseUrl,
     DateTime Function()? now,
   }) : _now = now ?? (() => DateTime.now().toUtc());
 
@@ -20,6 +21,7 @@ class TimelineRepositoryImpl implements TimelineRepository {
   final ApiClient _api;
   final SessionPort _session;
   final TimelineWatermarkStore _watermarks;
+  final String? mediaBaseUrl;
   final DateTime Function() _now;
 
   static const int _maxPageSize = 10;
@@ -63,6 +65,7 @@ class TimelineRepositoryImpl implements TimelineRepository {
               feedPostFromApiJson(
                 Map<String, Object?>.from(entry),
                 cachedAt: now,
+                mediaBaseUrl: mediaBaseUrl,
               ),
             );
           }
@@ -113,6 +116,7 @@ class TimelineRepositoryImpl implements TimelineRepository {
       final post = feedPostFromApiJson(
         Map<String, Object?>.from(data),
         cachedAt: now,
+        mediaBaseUrl: mediaBaseUrl,
       );
 
       final rawFollowups = data['followups'] is List
@@ -132,6 +136,7 @@ class TimelineRepositoryImpl implements TimelineRepository {
               followupFromApiJson(
                 Map<String, Object?>.from(entry),
                 cachedAt: now,
+                mediaBaseUrl: mediaBaseUrl,
               ),
             );
           }

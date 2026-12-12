@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart' show TileProvider;
 
 import '../features/auth/presentation/auth_scope.dart';
 import '../features/reports/domain/models/report.dart';
+import '../features/reports/domain/models/sync_status.dart';
 import '../features/reports/domain/repositories/report_repository.dart';
 import '../features/reports/presentation/report_presentation.dart';
 import '../features/reports/presentation/report_send_button.dart';
@@ -17,10 +18,14 @@ class MyReportDetail extends StatefulWidget {
     required this.reportId,
     required this.repository,
     this.tileProvider,
+    this.mediaBaseUrl,
+    this.onAddFollowup,
   });
   final String reportId;
   final ReportRepository repository;
   final TileProvider? tileProvider;
+  final String? mediaBaseUrl;
+  final Future<void> Function(Report report)? onAddFollowup;
   @override
   State<MyReportDetail> createState() => _MyReportDetailState();
 }
@@ -81,6 +86,16 @@ class _MyReportDetailState extends State<MyReportDetail> {
     }
   }
 
+  String? _resolveMediaUrl(String? raw) {
+    if (raw == null || raw.isEmpty) return raw;
+    final parsed = Uri.tryParse(raw);
+    if (parsed != null && parsed.hasScheme) return raw;
+    final base = widget.mediaBaseUrl;
+    if (base == null || base.isEmpty) return raw;
+    final baseUri = Uri.tryParse(base);
+    return baseUri == null ? raw : baseUri.resolve(raw).toString();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Detail laporan')),
@@ -127,8 +142,8 @@ class _MyReportDetailState extends State<MyReportDetail> {
           children: [
             ReportPhoto(
               data,
-              photoRemoteUrl: report.photoRemoteUrl,
-              thumbnailUrl: report.thumbnailUrl,
+              photoRemoteUrl: _resolveMediaUrl(report.photoRemoteUrl),
+              thumbnailUrl: _resolveMediaUrl(report.thumbnailUrl),
               headers: _authHeaders,
             ),
             const SizedBox(height: 12),
@@ -159,6 +174,19 @@ class _MyReportDetailState extends State<MyReportDetail> {
                 title: Text(entry.key),
                 subtitle: Text(entry.value),
               ),
+            if (report.syncStatus == SyncStatus.terkirim &&
+                report.serverReportId != null &&
+                widget.onAddFollowup != null) ...[
+              FilledButton.icon(
+                onPressed: () async {
+                  await widget.onAddFollowup!(report);
+                  if (mounted) setState(_load);
+                },
+                icon: const Icon(Icons.add_comment_outlined),
+                label: const Text('Tambah Tindak Lanjut'),
+              ),
+              const SizedBox(height: 8),
+            ],
             if (report.syncStatus.editable)
               OutlinedButton.icon(
                 onPressed: () => _manage(report),

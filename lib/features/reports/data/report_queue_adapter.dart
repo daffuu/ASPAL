@@ -1,33 +1,63 @@
+import 'dart:io';
+
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/contracts/contracts.dart';
 import '../../../core/database/app_database.dart';
+import '../domain/models/report_validation.dart';
+import 'report_mapper.dart';
 import 'report_retention.dart';
 import 'report_quota.dart';
 import 'report_photos.dart';
 
-class ReportQueueAdapter implements QueueAdapter {
+class ReportQueueAdapter implements ManageableQueueAdapter {
   ReportQueueAdapter(
     this.store,
     this.sessions, {
     this.clock = DateTime.now,
     this.photos = const ReportPhotos(),
+    this.mediaBaseUrl,
   });
   final ReportPhotos photos;
   final AppDatabase store;
   final SessionPort sessions;
   final DateTime Function() clock;
+  final String? mediaBaseUrl;
+  final Map<String, int?> _claimLogoutEpochs = {};
 
   @override
   SyncKind get kind => SyncKind.report;
 
-  Future<bool> _active(String user, int generation) async {
+  Future<bool> _active(
+    String user,
+    int generation, {
+    int? claimLogoutEpoch,
+    bool allowExpiredRelease = false,
+  }) async {
     final session = await sessions.currentSession();
-    return session != null &&
-        session.isAuthenticated &&
-        session.userId == user &&
-        session.sessionGeneration == generation;
+    if (session == null) {
+      return allowExpiredRelease;
+    }
+    if (!session.isAuthenticated || session.userId != user) {
+      return false;
+    }
+    if (claimLogoutEpoch != null && session.logoutEpoch != null) {
+      return session.logoutEpoch == claimLogoutEpoch &&
+          session.sessionGeneration >= generation;
+    }
+    return session.sessionGeneration == generation;
+  }
+
+  String? _resolveUrl(String? raw) {
+    if (raw == null || raw.isEmpty) return raw;
+    final base = mediaBaseUrl;
+    if (base == null || base.isEmpty) return raw;
+    final parsed = Uri.tryParse(raw);
+    if (parsed != null && parsed.hasScheme) return raw;
+    final baseUri = Uri.tryParse(base);
+    if (baseUri == null) return raw;
+    return baseUri.resolve(raw).toString();
   }
 
   Future<List<QueueItem>> _due(
@@ -69,7 +99,13 @@ class ReportQueueAdapter implements QueueAdapter {
   ) async {
     if (lease <= Duration.zero) throw ArgumentError.value(lease, 'lease');
     return (await store.database).transaction((tx) async {
-      if (!await _active(userId, sessionGeneration)) return null;
+      final session = await sessions.currentSession();
+      if (session == null ||
+          !session.isAuthenticated ||
+          session.userId != userId ||
+          session.sessionGeneration != sessionGeneration) {
+        return null;
+      }
       final candidates = await _due(tx, userId, now);
       if (candidates.isEmpty) return null;
       final id = candidates.single.clientUuid;
@@ -87,6 +123,7 @@ class ReportQueueAdapter implements QueueAdapter {
         whereArgs: [id, userId],
       );
       if (changed == 0) return null;
+      _claimLogoutEpochs[token] = session.logoutEpoch;
       final row = (await tx.query(
         'reports',
         where: 'report_id=? AND user_id=?',
@@ -125,6 +162,48 @@ class ReportQueueAdapter implements QueueAdapter {
   )!;
 
   @override
+  Future<int> countFailed(String userId) async => Sqflite.firstIntValue(
+    await (await store.database).rawQuery(
+      "SELECT count(*) FROM reports WHERE user_id=? AND sync_status='GAGAL_TERKIRIM'",
+      [userId],
+    ),
+  )!;
+
+  @override
+  Future<bool> requeueFailed(String userId, String clientUuid) async {
+    return (await store.database).transaction((tx) async {
+      final rows = await tx.query(
+        'reports',
+        where: "report_id=? AND user_id=? AND sync_status='GAGAL_TERKIRIM'",
+        whereArgs: [clientUuid, userId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+      final report = reportFromRow(rows.single);
+      validateSubmission(report.content);
+      final photoPath = report.content.photoLocalPath;
+      if (photoPath == null || !await File(photoPath).exists()) {
+        throw const FormatException('Foto lokal laporan tidak ditemukan.');
+      }
+      final updated = await tx.update(
+        'reports',
+        {
+          ..._clearLease,
+          'sync_status': 'MENUNGGU_SINYAL',
+          'retry_count': 0,
+          'next_retry_at': null,
+          'last_attempt_at': null,
+          'last_error_message': null,
+          'updated_at': clock().toUtc().toIso8601String(),
+        },
+        where: "report_id=? AND user_id=? AND sync_status='GAGAL_TERKIRIM'",
+        whereArgs: [clientUuid, userId],
+      );
+      return updated > 0;
+    });
+  }
+
+  @override
   Future<void> markSent(QueueClaim claim, SyncReceipt receipt) async {
     if (receipt.clientUuid != claim.item.clientUuid ||
         receipt.serverId.isEmpty) {
@@ -152,7 +231,7 @@ class ReportQueueAdapter implements QueueAdapter {
 
   @override
   Future<void> releaseClaim(QueueClaim claim) =>
-      _finish(claim, SyncStatus.menungguSinyal);
+      _finish(claim, SyncStatus.menungguSinyal, allowExpiredRelease: true);
 
   Future<void> _finish(
     QueueClaim claim,
@@ -160,11 +239,18 @@ class ReportQueueAdapter implements QueueAdapter {
     ApiFailure? error,
     DateTime? next,
     SyncReceipt? receipt,
+    bool allowExpiredRelease = false,
   }) async {
     final item = claim.item;
+    final claimLogoutEpoch = _claimLogoutEpochs.remove(claim.leaseId);
     await (await store.database).transaction((tx) async {
       if (item.kind != kind ||
-          !await _active(item.userId, claim.sessionGeneration)) {
+          !await _active(
+            item.userId,
+            claim.sessionGeneration,
+            claimLogoutEpoch: claimLogoutEpoch,
+            allowExpiredRelease: allowExpiredRelease,
+          )) {
         return;
       }
       final now = clock().toUtc();
@@ -186,8 +272,8 @@ class ReportQueueAdapter implements QueueAdapter {
           if (receipt != null) ...{
             'server_report_id': receipt.serverId,
             'synced_at': synced,
-            'photo_remote_url': receipt.photoRemoteUrl,
-            'thumbnail_url': receipt.thumbnailUrl,
+            'photo_remote_url': _resolveUrl(receipt.photoRemoteUrl),
+            'thumbnail_url': _resolveUrl(receipt.thumbnailUrl),
             'road_condition': receipt.roadCondition,
           },
         },

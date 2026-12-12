@@ -11,6 +11,7 @@ class FollowupUpdateChecker implements UpdateCheckPort {
     required this._feed,
     required this._notifier,
     required this._watermarks,
+    this.mediaBaseUrl,
     DateTime Function()? now,
   }) : _now = now ?? (() => DateTime.now().toUtc());
 
@@ -18,7 +19,11 @@ class FollowupUpdateChecker implements UpdateCheckPort {
   final FeedLocalDataSource _feed;
   final NotificationPort _notifier;
   final TimelineWatermarkStore _watermarks;
+  final String? mediaBaseUrl;
   final DateTime Function() _now;
+
+  static const int _pageLimit = 10;
+  static const int _maxPagesPerCheck = 50;
 
   // Guard single-flight per akun agar pemanggilan foreground + WorkManager yang overlap tidak ganda.
   final Map<String, Future<int>> _inFlight = {};
@@ -39,86 +44,89 @@ class FollowupUpdateChecker implements UpdateCheckPort {
 
   Future<int> _runCheck(String userId) async {
     final initialized = await _watermarks.isFollowupInitialized(userId);
-    final previousCursor = await _watermarks.getFollowupCursor(userId);
-
-    final response = await _api.request(
-      'GET',
-      '/me/followup-updates',
-      query: {'limit': '10', 'cursor': ?previousCursor},
-      auth: true,
-    );
-
+    var cursor = await _watermarks.getFollowupCursor(userId);
     final now = _now().toUtc();
-    final rawItems = response.data?['items'];
-    final events = <Map<String, Object?>>[
-      if (rawItems is List)
-        for (final entry in rawItems)
-          if (entry is Map) Map<String, Object?>.from(entry),
-    ];
-
-    final latestEventId = events.isEmpty ? null : _extractEventId(events.last);
-    final nextCursor =
-        (response.data?['next_cursor'] as String?) ??
-        latestEventId ??
-        previousCursor;
-
-    // Pemeriksaan pertama hanya menetapkan watermark tanpa memicu notifikasi lama.
-    if (!initialized) {
-      await _watermarks.saveFollowupCursor(
-        userId,
-        cursor: nextCursor,
-        checkedAt: now,
-      );
-      return 0;
-    }
-
     final seenIds = <String>{};
     var notifiedCount = 0;
 
-    for (final event in events) {
-      final eventId = _extractEventId(event);
-      if (eventId == null || !seenIds.add(eventId)) continue;
+    for (var page = 0; page < _maxPagesPerCheck; page++) {
+      final response = await _api.request(
+        'GET',
+        '/me/followup-updates',
+        query: {'limit': '$_pageLimit', 'cursor': ?cursor},
+        auth: true,
+      );
 
-      final ownerId = event['report_owner_user_id'] as String?;
-      if (ownerId != null && ownerId != userId) continue;
+      final rawItems = response.data?['items'];
+      final events = <Map<String, Object?>>[
+        if (rawItems is List)
+          for (final entry in rawItems)
+            if (entry is Map) Map<String, Object?>.from(entry),
+      ];
 
-      final actorId = (event['actor_user_id'] ?? event['user_id']) as String?;
-      if (actorId == userId) continue;
-
-      await _refreshLocalCache(userId, event, now);
-
-      final conditionRaw = event['road_condition'] as String?;
-      final conditionLabel = conditionRaw == null
+      final latestEventId = events.isEmpty
           ? null
-          : RoadCondition.fromDatabase(conditionRaw).label;
-      final actorName = (event['display_name'] as String?) ?? 'Pengguna lain';
-      final serverReportId = event['server_report_id'] as String?;
+          : _extractEventId(events.last);
+      final nextCursor =
+          (response.data?['next_cursor'] as String?) ?? latestEventId ?? cursor;
 
-      try {
-        final sent = await _notifier.notify(eventId, {
-          'event_id': eventId,
-          'server_report_id': serverReportId,
-          'server_followup_id': event['server_followup_id'],
-          'actor_user_id': actorId,
-          'road_condition': conditionRaw,
-          'title': 'Tindak lanjut baru pada laporan Anda',
-          'body': conditionLabel == null
-              ? '$actorName menambahkan tindak lanjut baru.'
-              : '$actorName memperbarui kondisi jalan: $conditionLabel.',
-        });
-        if (sent) notifiedCount++;
-      } catch (_) {
-        // Izin notifikasi ditolak atau error plugin tidak boleh menggagalkan pembaruan watermark.
+      if (initialized) {
+        for (final event in events) {
+          final eventId = _extractEventId(event);
+          if (eventId == null || !seenIds.add(eventId)) continue;
+
+          final ownerId = event['report_owner_user_id'] as String?;
+          if (ownerId != null && ownerId != userId) continue;
+
+          final actorId =
+              (event['actor_user_id'] ?? event['user_id']) as String?;
+          if (actorId == userId) continue;
+
+          await _refreshLocalCache(userId, event, now);
+
+          final conditionRaw = event['road_condition'] as String?;
+          final conditionLabel = conditionRaw == null
+              ? null
+              : RoadCondition.fromDatabase(conditionRaw).label;
+          final actorName =
+              (event['display_name'] as String?) ?? 'Pengguna lain';
+          final serverReportId = event['server_report_id'] as String?;
+
+          try {
+            final sent = await _notifier.notify(eventId, {
+              'event_id': eventId,
+              'server_report_id': serverReportId,
+              'server_followup_id': event['server_followup_id'],
+              'actor_user_id': actorId,
+              'road_condition': conditionRaw,
+              'title': 'Tindak lanjut baru pada laporan Anda',
+              'body': conditionLabel == null
+                  ? '$actorName menambahkan tindak lanjut baru.'
+                  : '$actorName memperbarui kondisi jalan: $conditionLabel.',
+            });
+            if (sent) notifiedCount++;
+          } catch (_) {
+            // Izin notifikasi ditolak atau error plugin tidak boleh menggagalkan pembaruan watermark.
+          }
+        }
+      }
+
+      final cursorAdvanced = nextCursor != null && nextCursor != cursor;
+      cursor = nextCursor;
+
+      // Simpan watermark setelah halaman selesai diproses.
+      await _watermarks.saveFollowupCursor(
+        userId,
+        cursor: cursor,
+        checkedAt: now,
+      );
+
+      if (events.length < _pageLimit || !cursorAdvanced) {
+        break;
       }
     }
 
-    // Simpan cursor hanya setelah seluruh event selesai diproses.
-    await _watermarks.saveFollowupCursor(
-      userId,
-      cursor: nextCursor,
-      checkedAt: now,
-    );
-    return notifiedCount;
+    return initialized ? notifiedCount : 0;
   }
 
   String? _extractEventId(Map<String, Object?> event) {
@@ -154,11 +162,11 @@ class FollowupUpdateChecker implements UpdateCheckPort {
         actorId != null &&
         conditionRaw != null &&
         event['created_at'] is String) {
-      final cachedFollowup = followupFromApiJson({
-        ...event,
-        'followup_id': followupId,
-        'user_id': actorId,
-      }, cachedAt: now);
+      final cachedFollowup = followupFromApiJson(
+        {...event, 'followup_id': followupId, 'user_id': actorId},
+        cachedAt: now,
+        mediaBaseUrl: mediaBaseUrl,
+      );
       await _feed.upsertCachedFollowups(userId, [cachedFollowup]);
     }
   }

@@ -41,7 +41,7 @@ void main() {
     () async {
       final db = await store.database;
       expect(await store.database, same(db));
-      expect(await db.getVersion(), 1);
+      expect(await db.getVersion(), AppDatabase.defaultMigrations.length);
       final schema = await db.query('sqlite_master', columns: ['name']);
       expect(
         schema.map((row) => row['name']),

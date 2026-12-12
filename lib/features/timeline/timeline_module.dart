@@ -54,6 +54,8 @@ class TimelineModule {
     required NotificationPort notifier,
     HistoryPort? reportHistory,
     List<AccountDataPort> extraAccountDataPorts = const [],
+    Future<int> Function(String userId)? enqueueReportDrafts,
+    String? mediaBaseUrl,
     ReportPhotos photos = const ReportPhotos(),
     DateTime Function()? now,
   }) : this._(
@@ -67,6 +69,8 @@ class TimelineModule {
          notifier: notifier,
          reportHistory: reportHistory,
          extraAccountDataPorts: extraAccountDataPorts,
+         enqueueReportDrafts: enqueueReportDrafts,
+         mediaBaseUrl: mediaBaseUrl,
          photos: photos,
          now: now,
        );
@@ -82,6 +86,8 @@ class TimelineModule {
     required NotificationPort notifier,
     HistoryPort? reportHistory,
     required List<AccountDataPort> extraAccountDataPorts,
+    Future<int> Function(String userId)? enqueueReportDrafts,
+    String? mediaBaseUrl,
     required ReportPhotos photos,
     DateTime Function()? now,
   }) : timelineRepository = TimelineRepositoryImpl(
@@ -89,6 +95,7 @@ class TimelineModule {
          api: api,
          session: session,
          watermarks: watermarks,
+         mediaBaseUrl: mediaBaseUrl,
          now: now,
        ),
        followupRepository = FollowupRepositoryImpl(
@@ -103,12 +110,15 @@ class TimelineModule {
          local: followupLocal,
          feed: feedLocal,
          session: session,
+         photos: photos,
+         mediaBaseUrl: mediaBaseUrl,
          now: now,
        ),
        historyAdapter = FollowupHistoryAdapter(
          local: followupLocal,
          api: api,
          session: session,
+         mediaBaseUrl: mediaBaseUrl,
          now: now,
        ),
        accountDataAdapter = FollowupAccountDataAdapter(
@@ -121,6 +131,7 @@ class TimelineModule {
          feed: feedLocal,
          notifier: notifier,
          watermarks: watermarks,
+         mediaBaseUrl: mediaBaseUrl,
          now: now,
        ) {
     combinedHistory = reportHistory == null
@@ -131,6 +142,9 @@ class TimelineModule {
             session: session,
             sync: sync,
             accountDataPorts: [...extraAccountDataPorts, accountDataAdapter],
+            enqueueReportDrafts: enqueueReportDrafts,
+            enqueueFollowupDrafts: (userId) =>
+                followupLocal.enqueueValidDrafts(userId, now: now?.call()),
           );
   }
 

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../../reports/domain/models/sync_status.dart';
@@ -275,6 +277,18 @@ class FollowupLocalDataSource {
         result: 'success',
         httpStatus: httpStatus,
       );
+      await tx.insert(
+        'account_state',
+        {'user_id': userId},
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+      await tx.update(
+        'account_state',
+        {'last_sync_at': syncedIso},
+        where:
+            "user_id = ? AND (last_sync_at IS NULL OR rtrim(last_sync_at, 'Z') < rtrim(?, 'Z'))",
+        whereArgs: [userId, syncedIso],
+      );
       return true;
     });
     if (ok && originalPhotoToDelete != null) {
@@ -441,6 +455,115 @@ class FollowupLocalDataSource {
       [userId, userId, SyncStatus.menungguSinyal.databaseValue],
     );
     return Sqflite.firstIntValue(rows) ?? 0;
+  }
+
+  Future<int> countFailed(String userId) async {
+    final rows = await (await _openDatabase()).rawQuery(
+      'SELECT COUNT(*) FROM followups WHERE $_ownedRow AND sync_status = ?',
+      [userId, userId, SyncStatus.gagalTerkirim.databaseValue],
+    );
+    return Sqflite.firstIntValue(rows) ?? 0;
+  }
+
+  Future<bool> requeueFailed(
+    String userId,
+    String followupId, {
+    DateTime? now,
+  }) async {
+    final stamp = (now ?? DateTime.now()).toUtc().toIso8601String();
+    return (await _openDatabase()).transaction((tx) async {
+      final rows = await tx.query(
+        'followups',
+        where: '$_ownedRow AND followup_id = ? AND sync_status = ?',
+        whereArgs: [
+          userId,
+          userId,
+          followupId,
+          SyncStatus.gagalTerkirim.databaseValue,
+        ],
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+      final item = followupFromRow(rows.single);
+      validateFollowupSubmission(item.serverReportId, item.content);
+      final photoPath = item.content.photoLocalPath;
+      if (photoPath != null &&
+          photoPath.isNotEmpty &&
+          !await File(photoPath).exists()) {
+        throw const FormatException('Foto lokal tindak lanjut tidak ditemukan.');
+      }
+      final updated = await tx.update(
+        'followups',
+        {
+          'sync_status': SyncStatus.menungguSinyal.databaseValue,
+          'retry_count': 0,
+          'next_retry_at': null,
+          'last_attempt_at': null,
+          'last_error_message': null,
+          'lease_id': null,
+          'lease_expires_at': null,
+          'session_generation': null,
+          'updated_at': stamp,
+        },
+        where: '$_ownedRow AND followup_id = ? AND sync_status = ?',
+        whereArgs: [
+          userId,
+          userId,
+          followupId,
+          SyncStatus.gagalTerkirim.databaseValue,
+        ],
+      );
+      return updated > 0;
+    });
+  }
+
+  Future<int> enqueueValidDrafts(String userId, {DateTime? now}) async {
+    final stamp = (now ?? DateTime.now()).toUtc().toIso8601String();
+    return (await _openDatabase()).transaction((tx) async {
+      final rows = await tx.query(
+        'followups',
+        where: '$_ownedRow AND sync_status = ?',
+        whereArgs: [userId, userId, SyncStatus.draft.databaseValue],
+      );
+      var skipped = 0;
+      for (final row in rows) {
+        final item = followupFromRow(row);
+        try {
+          validateFollowupSubmission(item.serverReportId, item.content);
+          final photoPath = item.content.photoLocalPath;
+          if (photoPath != null &&
+              photoPath.isNotEmpty &&
+              !await File(photoPath).exists()) {
+            throw const FormatException('Foto tindak lanjut tidak ditemukan.');
+          }
+        } on FormatException {
+          skipped++;
+          continue;
+        } on FileSystemException {
+          skipped++;
+          continue;
+        }
+        await tx.update(
+          'followups',
+          {
+            'sync_status': SyncStatus.menungguSinyal.databaseValue,
+            'retry_count': 0,
+            'next_retry_at': null,
+            'last_attempt_at': null,
+            'last_error_message': null,
+            'updated_at': stamp,
+          },
+          where: '$_ownedRow AND followup_id = ? AND sync_status = ?',
+          whereArgs: [
+            userId,
+            userId,
+            item.followupId,
+            SyncStatus.draft.databaseValue,
+          ],
+        );
+      }
+      return skipped;
+    });
   }
 
   Future<void> upsertRestoredSent(

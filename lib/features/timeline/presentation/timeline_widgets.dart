@@ -129,6 +129,9 @@ class SeverityBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (severity.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
     final idx = _severityIndex(severity);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -301,7 +304,7 @@ String sanitizeUserError(String? raw, {String fallback = 'Pengiriman gagal.'}) {
       .trim();
   if (cleaned.isEmpty ||
       RegExp(
-        r'StackTrace|#\d+\s|package:|https?://',
+        r"StackTrace|#\d+\s|package:|https?://|DatabaseException|Sqflite|sql\s+'",
         caseSensitive: false,
       ).hasMatch(cleaned)) {
     return fallback;

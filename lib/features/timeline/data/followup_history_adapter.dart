@@ -11,6 +11,7 @@ class FollowupHistoryAdapter implements HistoryPort {
     required this._local,
     required this._api,
     required this._session,
+    this.mediaBaseUrl,
     this._historyPath = kHistoryRestorePath,
     DateTime Function()? now,
   }) : _now = now ?? (() => DateTime.now().toUtc());
@@ -18,6 +19,7 @@ class FollowupHistoryAdapter implements HistoryPort {
   final FollowupLocalDataSource _local;
   final ApiClient _api;
   final SessionPort _session;
+  final String? mediaBaseUrl;
   final String _historyPath;
   final DateTime Function() _now;
 
@@ -64,7 +66,13 @@ class FollowupHistoryAdapter implements HistoryPort {
             (kindTag == null && json['followup_id'] != null);
         if (!isFollowup) continue;
         if (json['user_id'] != userId) continue;
-        restored.add(followupFromApiJson(json, cachedAt: now));
+        restored.add(
+          followupFromApiJson(
+            json,
+            cachedAt: now,
+            mediaBaseUrl: mediaBaseUrl,
+          ),
+        );
       }
       await _local.upsertRestoredSent(userId, restored);
     }

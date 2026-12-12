@@ -8,6 +8,8 @@ class CombinedHistoryService {
     required this._session,
     required this._sync,
     this._accountDataPorts = const [],
+    this._enqueueReportDrafts,
+    this._enqueueFollowupDrafts,
   });
 
   final HistoryPort _reportHistory;
@@ -15,6 +17,8 @@ class CombinedHistoryService {
   final SessionPort _session;
   final SyncPort _sync;
   final List<AccountDataPort> _accountDataPorts;
+  final Future<int> Function(String userId)? _enqueueReportDrafts;
+  final Future<int> Function(String userId)? _enqueueFollowupDrafts;
 
   Future<String> _requireUserId() async {
     final current = await _session.currentSession();
@@ -51,16 +55,37 @@ class CombinedHistoryService {
   Future<({String? reportCursor, String? followupCursor})> restoreAll({
     String? reportCursor,
     String? followupCursor,
+    bool restoreReports = true,
+    bool restoreFollowups = true,
   }) async {
     final userId = await _requireUserId();
-    final nextReport = await _reportHistory.restorePage(
-      userId,
-      cursor: reportCursor,
-    );
-    final nextFollowup = await _followupHistory.restorePage(
-      userId,
-      cursor: followupCursor,
-    );
+    String? nextReport = reportCursor;
+    String? nextFollowup = followupCursor;
+    Object? firstError;
+
+    if (restoreReports) {
+      try {
+        nextReport = await _reportHistory.restorePage(
+          userId,
+          cursor: reportCursor,
+        );
+      } catch (e) {
+        firstError ??= e;
+      }
+    }
+    if (restoreFollowups) {
+      try {
+        nextFollowup = await _followupHistory.restorePage(
+          userId,
+          cursor: followupCursor,
+        );
+      } catch (e) {
+        firstError ??= e;
+      }
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, StackTrace.current);
+    }
     return (reportCursor: nextReport, followupCursor: nextFollowup);
   }
 
@@ -77,8 +102,19 @@ class CombinedHistoryService {
     await _sync.retry(kind, clientUuid);
   }
 
-  Future<void> triggerSyncAll() async {
-    await _sync.trigger(await _requireUserId());
+  /// Mengantrekan semua draf valid (laporan + tindak lanjut) lalu memicu sync.
+  /// Mengembalikan jumlah draf yang belum lengkap dan dibiarkan tetap DRAFT.
+  Future<int> triggerSyncAll() async {
+    final userId = await _requireUserId();
+    var skipped = 0;
+    if (_enqueueReportDrafts != null) {
+      skipped += await _enqueueReportDrafts(userId);
+    }
+    if (_enqueueFollowupDrafts != null) {
+      skipped += await _enqueueFollowupDrafts(userId);
+    }
+    await _sync.trigger(userId);
+    return skipped;
   }
 
   Stream<QueueState> get queueStateChanges => _sync.queueStateChanges;

@@ -11,7 +11,6 @@ import '../../reports/presentation/report_location_map.dart';
 import '../../reports/presentation/report_presentation.dart';
 import '../domain/models/feed_post.dart';
 import '../domain/models/followup.dart';
-import '../domain/models/road_condition.dart';
 import '../domain/models/timeline_models.dart';
 import '../domain/repositories/followup_repository.dart';
 import '../domain/repositories/timeline_repository.dart';
@@ -386,10 +385,8 @@ class _FollowupCard extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: [
-              RoadConditionBadge(
-                condition:
-                    followup.content.roadCondition ?? RoadCondition.masihRusak,
-              ),
+              if (followup.content.roadCondition != null)
+                RoadConditionBadge(condition: followup.content.roadCondition!),
               if (showSyncBadge) SyncStatusBadge(status: followup.syncStatus),
             ],
           ),

@@ -19,15 +19,24 @@ class ReportHistoryAdapter implements HistoryPort {
   @override
   SyncKind get kind => SyncKind.report;
 
-  HistoryItem _toHistoryItem(Report report) => HistoryItem(
-    kind: SyncKind.report,
-    clientUuid: report.reportId,
-    syncStatus: report.syncStatus,
-    timestamp: report.createdAt,
-    serverId: report.serverReportId,
-    title: report.content.category,
-    subtitle: report.content.description,
-  );
+  HistoryItem _toHistoryItem(Report report) {
+    final err = report.lastErrorMessage?.trim();
+    final subtitle =
+        (report.syncStatus == SyncStatus.gagalTerkirim &&
+            err != null &&
+            err.isNotEmpty)
+        ? err
+        : report.content.description;
+    return HistoryItem(
+      kind: SyncKind.report,
+      clientUuid: report.reportId,
+      syncStatus: report.syncStatus,
+      timestamp: report.createdAt,
+      serverId: report.serverReportId,
+      title: report.content.category,
+      subtitle: subtitle,
+    );
+  }
 
   @override
   Future<List<HistoryItem>> listLocal(String userId, {Object? filter}) async {

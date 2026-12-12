@@ -1,10 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart' show TileProvider;
 
 import '../../../core/contracts/contracts.dart';
+import '../../../screens/my_report_detail.dart';
 import '../../../theme/app_theme.dart';
 import '../../../widgets/state_views.dart';
+import '../../reports/domain/repositories/report_repository.dart';
 import '../../reports/presentation/report_presentation.dart';
 import '../data/combined_history_service.dart';
 import '../domain/repositories/followup_repository.dart';
@@ -18,17 +21,25 @@ class CombinedHistoryScreen extends StatefulWidget {
   const CombinedHistoryScreen({
     super.key,
     required this.service,
+    this.reportRepository,
     this.followupRepository,
     this.timelineRepository,
     this.currentUserId,
+    this.mediaBaseUrl,
+    this.getAccessToken,
+    this.tileProvider,
     this.onOpenItem,
     this.active = true,
   });
 
   final CombinedHistoryService service;
+  final ReportRepository? reportRepository;
   final FollowupRepository? followupRepository;
   final TimelineRepository? timelineRepository;
   final String? currentUserId;
+  final String? mediaBaseUrl;
+  final Future<String?> Function()? getAccessToken;
+  final TileProvider? tileProvider;
   final void Function(HistoryItem item)? onOpenItem;
   final bool active;
 
@@ -85,6 +96,9 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
     _queueSub = widget.service.queueStateChanges.listen((state) {
       if (!mounted) return;
       setState(() => _queueState = state);
+      if (widget.active && state.sendingCount == 0 && !_loading) {
+        unawaited(_loadLocal());
+      }
     });
   }
 
@@ -156,6 +170,8 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
       final cursors = await widget.service.restoreAll(
         reportCursor: _reportCursor,
         followupCursor: _followupCursor,
+        restoreReports: _reportCursor != null,
+        restoreFollowups: _followupCursor != null,
       );
       if (!mounted) return;
       setState(() {
@@ -183,8 +199,14 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
       _bannerNotice = null;
     });
     try {
-      await widget.service.triggerSyncAll();
+      final skipped = await widget.service.triggerSyncAll();
       if (!mounted) return;
+      if (skipped > 0) {
+        setState(() {
+          _bannerNotice =
+              '$skipped draf belum lengkap dan tetap tersimpan sebagai Draft.';
+        });
+      }
       await _loadLocal();
     } catch (e) {
       if (!mounted) return;
@@ -276,11 +298,26 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
     }
   }
 
+  Future<Map<String, String>?> _loadAuthHeaders() async {
+    final getter = widget.getAccessToken;
+    if (getter == null) return null;
+    try {
+      final token = await getter();
+      if (token == null || token.isEmpty) return null;
+      return {'Authorization': 'Bearer $token'};
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _openItem(HistoryItem item) async {
     if (widget.onOpenItem != null) {
       widget.onOpenItem!(item);
       return;
     }
+    final headers = await _loadAuthHeaders();
+    if (!mounted) return;
+
     if (item.kind == SyncKind.followup && widget.followupRepository != null) {
       final followup = await widget.followupRepository!.getFollowupById(
         item.clientUuid,
@@ -309,6 +346,8 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
               timelineRepository: widget.timelineRepository!,
               followupRepository: widget.followupRepository!,
               currentUserId: widget.currentUserId,
+              authHeaders: headers,
+              tileProvider: widget.tileProvider,
             ),
           ),
         );
@@ -317,22 +356,55 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
       return;
     }
 
-    if (item.kind == SyncKind.report &&
-        item.serverId != null &&
-        widget.timelineRepository != null &&
-        widget.followupRepository != null) {
-      await Navigator.push<void>(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => PublicReportDetailScreen(
-            serverReportId: item.serverId!,
-            timelineRepository: widget.timelineRepository!,
-            followupRepository: widget.followupRepository!,
-            currentUserId: widget.currentUserId,
+    if (item.kind == SyncKind.report) {
+      if (item.serverId != null &&
+          widget.timelineRepository != null &&
+          widget.followupRepository != null) {
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => PublicReportDetailScreen(
+              serverReportId: item.serverId!,
+              timelineRepository: widget.timelineRepository!,
+              followupRepository: widget.followupRepository!,
+              currentUserId: widget.currentUserId,
+              authHeaders: headers,
+              tileProvider: widget.tileProvider,
+            ),
           ),
-        ),
-      );
-      if (mounted) await _loadLocal();
+        );
+        if (mounted) await _loadLocal();
+        return;
+      }
+      if (widget.reportRepository != null) {
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => MyReportDetail(
+              reportId: item.clientUuid,
+              repository: widget.reportRepository!,
+              tileProvider: widget.tileProvider,
+              mediaBaseUrl: widget.mediaBaseUrl,
+              onAddFollowup: widget.followupRepository == null
+                  ? null
+                  : (report) async {
+                      final srvId = report.serverReportId;
+                      if (srvId == null) return;
+                      await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute<bool>(
+                          builder: (_) => FollowupFormScreen(
+                            serverReportId: srvId,
+                            followupRepository: widget.followupRepository!,
+                          ),
+                        ),
+                      );
+                    },
+            ),
+          ),
+        );
+        if (mounted) await _loadLocal();
+      }
     }
   }
 

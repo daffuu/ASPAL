@@ -75,15 +75,21 @@ class ReportRepositoryImpl
   @override
   Future<void> submitReport(ReportContent content, {String? reportId}) async {
     validateSubmission(content);
+    final userId = await _userId();
     if (reportId == null) {
       await _create(content, SyncStatus.menungguSinyal);
     } else if (!await _local.update(
-      await _userId(),
+      userId,
       reportId,
       content,
       queue: true,
     )) {
       throw StateError("Laporan terkunci atau tidak tersedia untuk akun ini.");
+    }
+    try {
+      await sync?.trigger(userId);
+    } catch (_) {
+      // Laporan tetap aman tersimpan di antrean lokal walau pemicu sync gagal.
     }
   }
 

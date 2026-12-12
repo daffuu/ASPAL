@@ -28,6 +28,7 @@ class _RecordingApiClient implements ApiClient {
     String path, {
     Map<String, String>? query,
     Object? body,
+    Map<String, String>? headers,
     bool auth = true,
   }) async {
     calls.add((method: method, path: path, query: query));

@@ -48,6 +48,7 @@ class ReportsModule {
         auth,
         sync,
         sessions,
+        mediaBaseUrl,
         ReportHistoryAdapter(
           local,
           auth: auth,
@@ -62,12 +63,18 @@ class ReportsModule {
     TokenProvider auth,
     SyncPort? sync,
     SessionPort? sessions,
+    this._mediaBaseUrl,
     ReportHistoryAdapter historyAdapter,
   ) : quota = _local.quota,
       history = historyAdapter,
       queue = sessions == null
           ? null
-          : ReportQueueAdapter(_database, sessions, photos: _local.photos),
+          : ReportQueueAdapter(
+              _database,
+              sessions,
+              photos: _local.photos,
+              mediaBaseUrl: _mediaBaseUrl,
+            ),
       repository = ReportRepositoryImpl(
         _local,
         auth,
@@ -78,11 +85,17 @@ class ReportsModule {
 
   final AppDatabase _database;
   final ReportLocalDataSource _local;
+  final String? _mediaBaseUrl;
   final ReportRepository repository;
   final StorageQuotaPort quota;
   final HistoryPort history;
   final QueueAdapter? queue;
   final ReportLocalDataGateway gateway;
+
+  /// Mengantrekan semua draft laporan valid milik [userId] ke MENUNGGU_SINYAL.
+  /// Mengembalikan jumlah draft yang belum lengkap dan tetap disimpan sebagai DRAFT.
+  Future<int> enqueueValidDrafts(String userId) =>
+      _local.enqueue(userId, const <String>{}, includeDrafts: true);
 
   /// Creates a ReportQueueAdapter wired to this module's database and photos.
   QueueAdapter createQueueAdapter(
@@ -93,5 +106,6 @@ class ReportsModule {
     sessions,
     clock: clock,
     photos: _local.photos,
+    mediaBaseUrl: _mediaBaseUrl,
   );
 }
