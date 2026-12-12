@@ -1,0 +1,6 @@
+.env
+.env.*
+.venv
+private-media
+__pycache__
+.pytest_cache

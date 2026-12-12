@@ -1,202 +1,1809 @@
 openapi: 3.1.0
 info:
   title: ASPAL API
+  description: API ASPAL v1. Send a Bearer access token to private endpoints. Upload
+    data as a JSON string in multipart field data. Photos are verified JPEG/PNG up
+    to 2,000,000 bytes. Resolve media URLs against the server origin. Pagination cursors
+    are opaque and scoped to the same account and filter. The updates cursor is a
+    durable watermark, including on an empty page.
   version: 1.0.0
-  description: Kontrak integrasi v1 (P0) untuk aplikasi pelaporan jalan offline-first ASPAL.
-servers:
-  - url: http://localhost:8000/api/v1
-    description: Local development
-components:
-  securitySchemes:
-    BearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-  schemas:
-    ApiError:
-      type: object
-      required: [code, message]
-      properties:
-        code: { type: string, example: VALIDATION_ERROR }
-        message: { type: string, example: Data tidak valid }
-    UserProfile:
-      type: object
-      required: [user_id, display_name, email, created_at, updated_at]
-      properties:
-        user_id: { type: string, example: usr-001-hasyfi }
-        display_name: { type: string, example: Hasyfi }
-        email: { type: string, format: email, example: hasyfi@aspal.id }
-        created_at: { type: string, format: date-time }
-        updated_at: { type: string, format: date-time }
-    AuthTokensResponse:
-      type: object
-      required: [user, access_token, refresh_token, token_expires_at, offline_session_expires_at]
-      properties:
-        user: { $ref: '#/components/schemas/UserProfile' }
-        access_token: { type: string }
-        refresh_token: { type: string }
-        token_expires_at: { type: string, format: date-time }
-        offline_session_expires_at: { type: string, format: date-time }
-    ReportReceipt:
-      type: object
-      required: [report_id, server_report_id, synced_at, road_condition]
-      properties:
-        report_id: { type: string, format: uuid }
-        server_report_id: { type: string }
-        synced_at: { type: string, format: date-time }
-        photo_remote_url: { type: string, nullable: true }
-        thumbnail_url: { type: string, nullable: true }
-        road_condition:
-          type: string
-          enum: [MASIH_RUSAK, SEDANG_DIPERBAIKI, SUDAH_DIPERBAIKI]
-    FollowupReceipt:
-      type: object
-      required: [followup_id, server_followup_id, synced_at, road_condition]
-      properties:
-        followup_id: { type: string, format: uuid }
-        server_followup_id: { type: string }
-        synced_at: { type: string, format: date-time }
-        road_condition:
-          type: string
-          enum: [MASIH_RUSAK, SEDANG_DIPERBAIKI, SUDAH_DIPERBAIKI]
-        photo_remote_url: { type: string, nullable: true }
 paths:
-  /health:
-    get:
-      summary: Health check server
+  /api/v1/auth/register:
+    post:
+      tags:
+      - auth
+      summary: Register
+      operationId: register_api_v1_auth_register_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        default:
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /api/v1/auth/login:
+    post:
+      tags:
+      - auth
+      summary: Login
+      operationId: login_api_v1_auth_login_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
       responses:
         '200':
-          description: Server sehat
-  /auth/register:
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        default:
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /api/v1/auth/refresh:
     post:
-      summary: Registrasi akun baru (FR-01)
+      tags:
+      - auth
+      summary: Refresh
+      operationId: refresh_api_v1_auth_refresh_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+        required: true
       responses:
-        '201': { description: Registrasi berhasil }
-        '409': { description: Email sudah terdaftar }
-  /auth/login:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        default:
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /api/v1/auth/logout:
     post:
-      summary: Login akun (FR-02)
+      tags:
+      - auth
+      summary: Logout
+      operationId: logout_api_v1_auth_logout_post
       responses:
-        '200': { description: Login berhasil }
-        '401': { description: Kredensial tidak valid }
-  /auth/refresh:
-    post:
-      summary: Refresh access token
-      responses:
-        '200': { description: Token diperbarui }
-        '401': { description: Refresh token tidak valid/kedaluwarsa }
-  /auth/logout:
-    post:
-      summary: Logout dan revokasi sesi (FR-03)
-      security: [{ BearerAuth: [] }]
-      responses:
-        '200': { description: Logout berhasil }
-  /auth/me:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusMessageResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        default:
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+      security:
+      - HTTPBearer: []
+  /api/v1/auth/me:
     get:
-      summary: Ambil profil pengguna aktif (FR-04)
-      security: [{ BearerAuth: [] }]
+      tags:
+      - auth
+      summary: Get Me
+      operationId: get_me_api_v1_auth_me_get
       responses:
-        '200': { description: Profil pengguna }
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        default:
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+      security:
+      - HTTPBearer: []
     patch:
-      summary: Ubah nama tampil (FR-04)
-      security: [{ BearerAuth: [] }]
+      tags:
+      - auth
+      summary: Patch Me
+      operationId: patch_me_api_v1_auth_me_patch
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+        required: true
       responses:
-        '200': { description: Profil diperbarui }
-  /auth/password:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        default:
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+      security:
+      - HTTPBearer: []
+  /api/v1/auth/password:
     patch:
-      summary: Ubah password (FR-04)
-      security: [{ BearerAuth: [] }]
+      tags:
+      - auth
+      summary: Patch Password
+      operationId: patch_password_api_v1_auth_password_patch
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePasswordRequest'
+        required: true
       responses:
-        '200': { description: Password diperbarui }
-  /reports:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusMessageResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        default:
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+      security:
+      - HTTPBearer: []
+  /api/v1/reports:
     post:
-      summary: Upload laporan kerusakan jalan multipart (FR-12, NFR-04 idempotensi)
-      security: [{ BearerAuth: [] }]
+      tags:
+      - reports
+      summary: Upload
+      operationId: upload_api_v1_reports_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_upload_api_v1_reports_post'
       responses:
-        '201': { description: Laporan diterima }
-        '409': { description: Konflik payload UUID }
-        '422': { description: Validasi gagal }
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportReceipt'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Unprocessable Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Default Response
     get:
-      summary: Timeline laporan publik dengan pagination dan filter (FR-21, FR-24)
-      security: [{ BearerAuth: [] }]
-      responses:
-        '200': { description: Halaman timeline }
-  /reports/mine:
-    get:
-      summary: Riwayat laporan milik akun aktif (FR-17)
-      security: [{ BearerAuth: [] }]
-      responses:
-        '200': { description: Daftar laporan milik akun }
-  /reports/{id}:
-    get:
-      summary: Detail laporan publik beserta metadata kondisi jalan (FR-23)
-      security: [{ BearerAuth: [] }]
+      tags:
+      - timeline
+      - followups
+      summary: List Timeline
+      operationId: list_timeline_api_v1_reports_get
+      security:
+      - HTTPBearer: []
       parameters:
-        - in: path
-          name: id
-          required: true
-          schema: { type: string }
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 10
+          minimum: 1
+          default: 10
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: category
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+      - name: severity
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Severity
+      - name: road_condition
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Road Condition
       responses:
-        '200': { description: Detail laporan }
-        '404': { description: Laporan tidak ditemukan }
-  /reports/{id}/followups:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page_ReportCard_'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Unprocessable Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Default Response
+  /api/v1/reports/mine:
     get:
-      summary: Daftar tindak lanjut laporan secara kronologis (FR-23)
-      security: [{ BearerAuth: [] }]
+      tags:
+      - reports
+      summary: Mine
+      operationId: mine_api_v1_reports_mine_get
+      security:
+      - HTTPBearer: []
       parameters:
-        - in: path
-          name: id
-          required: true
-          schema: { type: string }
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 10
+          minimum: 1
+          default: 10
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
       responses:
-        '200': { description: Daftar tindak lanjut kronologis }
-        '404': { description: Laporan tidak ditemukan }
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page_ReportHistory_'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Unprocessable Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Default Response
+  /api/v1/media/{media_id}:
+    get:
+      tags:
+      - reports
+      summary: Report Media
+      operationId: report_media_api_v1_media__media_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: media_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Media Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            image/jpeg: {}
+            image/png: {}
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Unprocessable Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Default Response
+  /api/v1/reports/{report_id}:
+    get:
+      tags:
+      - timeline
+      - followups
+      summary: Get Report Detail
+      operationId: get_report_detail_api_v1_reports__report_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: report_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Report Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Unprocessable Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Default Response
+  /api/v1/reports/{report_id}/followups:
+    get:
+      tags:
+      - timeline
+      - followups
+      summary: List Report Followups
+      operationId: list_report_followups_api_v1_reports__report_id__followups_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: report_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Report Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 10
+          minimum: 1
+          default: 10
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page_Followup_'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Unprocessable Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Default Response
     post:
-      summary: Upload tindak lanjut laporan multipart (FR-25, FR-26)
-      security: [{ BearerAuth: [] }]
+      tags:
+      - timeline
+      - followups
+      summary: Create Followup
+      operationId: create_followup_api_v1_reports__report_id__followups_post
+      security:
+      - HTTPBearer: []
       parameters:
-        - in: path
-          name: id
-          required: true
-          schema: { type: string }
+      - name: report_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Report Id
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_create_followup_api_v1_reports__report_id__followups_post'
       responses:
-        '201': { description: Tindak lanjut diterima }
-        '409': { description: Konflik payload UUID }
-        '422': { description: Validasi gagal }
-  /me/history:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowupReceipt'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Unprocessable Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Default Response
+  /api/v1/timeline/media/{media_id}:
     get:
-      summary: Riwayat gabungan laporan dan tindak lanjut milik akun (FR-17)
-      security: [{ BearerAuth: [] }]
-      responses:
-        '200': { description: Daftar riwayat gabungan }
-  /me/followup-updates:
-    get:
-      summary: Delta pembaruan tindak lanjut baru pada laporan milik akun (FR-28)
-      security: [{ BearerAuth: [] }]
-      responses:
-        '200': { description: Daftar event tindak lanjut baru }
-  /media/{id}:
-    get:
-      summary: Unduh foto atau thumbnail milik akun dengan autentikasi
-      security: [{ BearerAuth: [] }]
+      tags:
+      - timeline
+      - followups
+      summary: Get Public Media
+      operationId: get_public_media_api_v1_timeline_media__media_id__get
+      security:
+      - HTTPBearer: []
       parameters:
-        - in: path
-          name: id
-          required: true
-          schema: { type: string }
+      - name: media_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Media Id
       responses:
-        '200': { description: File media }
-        '403': { description: Bukan pemilik media }
-        '404': { description: Media tidak ditemukan }
-  /timeline/media/{id}:
-    get:
-      summary: Unduh foto atau thumbnail laporan/tindak lanjut publik dengan autentikasi
-      security: [{ BearerAuth: [] }]
+        '200':
+          description: Successful Response
+          content:
+            image/jpeg: {}
+            image/png: {}
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Unprocessable Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Default Response
+  /api/v1/reports/{report_id}/followups/{server_followup_id}:
+    delete:
+      tags:
+      - timeline
+      - followups
+      summary: Delete Followup
+      operationId: delete_followup_api_v1_reports__report_id__followups__server_followup_id__delete
+      security:
+      - HTTPBearer: []
       parameters:
-        - in: path
-          name: id
-          required: true
-          schema: { type: string }
+      - name: report_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Report Id
+      - name: server_followup_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Server Followup Id
       responses:
-        '200': { description: File media publik }
-        '404': { description: Media tidak ditemukan }
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deleted'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Unprocessable Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Default Response
+  /api/v1/me/history:
+    get:
+      tags:
+      - timeline
+      - followups
+      summary: List My Combined History
+      operationId: list_my_combined_history_api_v1_me_history_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 10
+          minimum: 1
+          default: 10
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page_Union_HistoryReport__HistoryFollowup__'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Unprocessable Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Default Response
+  /api/v1/me/followup-updates:
+    get:
+      tags:
+      - timeline
+      - followups
+      summary: List My Followup Updates
+      operationId: list_my_followup_updates_api_v1_me_followup_updates_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 10
+          minimum: 1
+          default: 10
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page_Update_'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Unprocessable Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Default Response
+  /api/v1/health:
+    get:
+      tags:
+      - health
+      summary: Health
+      operationId: health_api_v1_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+                title: Response Health Api V1 Health Get
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        default:
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+  /health:
+    get:
+      tags:
+      - health
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+                title: Response Health Health Get
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        default:
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+components:
+  schemas:
+    ApiErrorResponse:
+      properties:
+        code:
+          type: string
+          title: Code
+        message:
+          type: string
+          title: Message
+      type: object
+      required:
+      - code
+      - message
+      title: ApiErrorResponse
+    AuthTokensResponse:
+      properties:
+        user:
+          $ref: '#/components/schemas/UserProfileResponse'
+        access_token:
+          type: string
+          title: Access Token
+        refresh_token:
+          type: string
+          title: Refresh Token
+        token_expires_at:
+          type: string
+          format: date-time
+          title: Token Expires At
+        offline_session_expires_at:
+          type: string
+          format: date-time
+          title: Offline Session Expires At
+      type: object
+      required:
+      - user
+      - access_token
+      - refresh_token
+      - token_expires_at
+      - offline_session_expires_at
+      title: AuthTokensResponse
+    Body_create_followup_api_v1_reports__report_id__followups_post:
+      properties:
+        data:
+          type: string
+          contentMediaType: application/json
+          contentSchema:
+            properties:
+              followup_id:
+                type: string
+                format: uuid
+                title: Followup Id
+              server_report_id:
+                anyOf:
+                - type: string
+                - type: 'null'
+                title: Server Report Id
+              road_condition:
+                type: string
+                enum:
+                - MASIH_RUSAK
+                - SEDANG_DIPERBAIKI
+                - SUDAH_DIPERBAIKI
+                title: Road Condition
+              note:
+                anyOf:
+                - type: string
+                - type: 'null'
+                title: Note
+              created_at:
+                anyOf:
+                - type: string
+                  format: date-time
+                - type: 'null'
+                title: Created At
+            additionalProperties: false
+            type: object
+            required:
+            - followup_id
+            - road_condition
+            title: FollowupUploadData
+          title: Data
+        photo:
+          anyOf:
+          - type: string
+            format: binary
+            contentMediaType: application/octet-stream
+          - type: 'null'
+          title: Photo
+      type: object
+      required:
+      - data
+      title: Body_create_followup_api_v1_reports__report_id__followups_post
+    Body_upload_api_v1_reports_post:
+      properties:
+        data:
+          type: string
+          contentMediaType: application/json
+          contentSchema:
+            properties:
+              report_id:
+                type: string
+                format: uuid
+                title: Report Id
+              category:
+                type: string
+                enum:
+                - Lubang
+                - Retak
+                - Amblas
+                - Genangan
+                title: Category
+              severity:
+                anyOf:
+                - type: string
+                  enum:
+                  - Ringan
+                  - Sedang
+                  - Parah
+                  - Sangat Parah
+                - type: 'null'
+                title: Severity
+              description:
+                anyOf:
+                - type: string
+                - type: 'null'
+                title: Description
+              latitude:
+                type: number
+                maximum: 90.0
+                minimum: -90.0
+                title: Latitude
+              longitude:
+                type: number
+                maximum: 180.0
+                minimum: -180.0
+                title: Longitude
+              gps_source:
+                type: string
+                enum:
+                - camera
+                - manual
+                title: Gps Source
+              gps_accuracy:
+                anyOf:
+                - type: number
+                  minimum: 0.0
+                - type: 'null'
+                title: Gps Accuracy
+              created_at:
+                anyOf:
+                - type: string
+                  format: date-time
+                - type: 'null'
+                title: Created At
+            additionalProperties: false
+            type: object
+            required:
+            - report_id
+            - category
+            - latitude
+            - longitude
+            - gps_source
+            title: UploadData
+          title: Data
+        photo:
+          type: string
+          format: binary
+          contentMediaType: application/octet-stream
+          title: Photo
+      type: object
+      required:
+      - data
+      - photo
+      title: Body_upload_api_v1_reports_post
+    Deleted:
+      properties:
+        deleted:
+          type: boolean
+          title: Deleted
+        road_condition:
+          type: string
+          enum:
+          - MASIH_RUSAK
+          - SEDANG_DIPERBAIKI
+          - SUDAH_DIPERBAIKI
+          title: Road Condition
+      type: object
+      required:
+      - deleted
+      - road_condition
+      title: Deleted
+    Detail:
+      properties:
+        server_report_id:
+          type: string
+          title: Server Report Id
+        report_id:
+          type: string
+          title: Report Id
+        user_id:
+          type: string
+          title: User Id
+        display_name:
+          type: string
+          title: Display Name
+        category:
+          type: string
+          title: Category
+        severity:
+          type: string
+          title: Severity
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        region_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Region Name
+        latitude:
+          type: number
+          title: Latitude
+        longitude:
+          type: number
+          title: Longitude
+        gps_source:
+          type: string
+          title: Gps Source
+        gps_accuracy:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Gps Accuracy
+        photo_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Photo Url
+        thumbnail_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Thumbnail Url
+        road_condition:
+          type: string
+          enum:
+          - MASIH_RUSAK
+          - SEDANG_DIPERBAIKI
+          - SUDAH_DIPERBAIKI
+          title: Road Condition
+        followup_count:
+          type: integer
+          title: Followup Count
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        followups:
+          items:
+            $ref: '#/components/schemas/Followup'
+          type: array
+          title: Followups
+      type: object
+      required:
+      - server_report_id
+      - report_id
+      - user_id
+      - display_name
+      - category
+      - severity
+      - description
+      - region_name
+      - latitude
+      - longitude
+      - gps_source
+      - gps_accuracy
+      - photo_url
+      - thumbnail_url
+      - road_condition
+      - followup_count
+      - created_at
+      - followups
+      title: Detail
+    Followup:
+      properties:
+        server_followup_id:
+          type: string
+          title: Server Followup Id
+        server_report_id:
+          type: string
+          title: Server Report Id
+        followup_id:
+          type: string
+          title: Followup Id
+        synced_at:
+          type: string
+          format: date-time
+          title: Synced At
+        road_condition:
+          type: string
+          enum:
+          - MASIH_RUSAK
+          - SEDANG_DIPERBAIKI
+          - SUDAH_DIPERBAIKI
+          title: Road Condition
+        photo_remote_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Photo Remote Url
+        thumbnail_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Thumbnail Url
+        user_id:
+          type: string
+          title: User Id
+        display_name:
+          type: string
+          title: Display Name
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+        sync_status:
+          type: string
+          const: TERKIRIM
+          title: Sync Status
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - server_followup_id
+      - server_report_id
+      - followup_id
+      - synced_at
+      - road_condition
+      - photo_remote_url
+      - thumbnail_url
+      - user_id
+      - display_name
+      - note
+      - sync_status
+      - created_at
+      - updated_at
+      title: Followup
+    FollowupReceipt:
+      properties:
+        server_followup_id:
+          type: string
+          title: Server Followup Id
+        server_report_id:
+          type: string
+          title: Server Report Id
+        followup_id:
+          type: string
+          title: Followup Id
+        synced_at:
+          type: string
+          format: date-time
+          title: Synced At
+        road_condition:
+          type: string
+          enum:
+          - MASIH_RUSAK
+          - SEDANG_DIPERBAIKI
+          - SUDAH_DIPERBAIKI
+          title: Road Condition
+        photo_remote_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Photo Remote Url
+        thumbnail_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Thumbnail Url
+      type: object
+      required:
+      - server_followup_id
+      - server_report_id
+      - followup_id
+      - synced_at
+      - road_condition
+      - photo_remote_url
+      - thumbnail_url
+      title: FollowupReceipt
+    HistoryFollowup:
+      properties:
+        server_followup_id:
+          type: string
+          title: Server Followup Id
+        server_report_id:
+          type: string
+          title: Server Report Id
+        followup_id:
+          type: string
+          title: Followup Id
+        synced_at:
+          type: string
+          format: date-time
+          title: Synced At
+        road_condition:
+          type: string
+          enum:
+          - MASIH_RUSAK
+          - SEDANG_DIPERBAIKI
+          - SUDAH_DIPERBAIKI
+          title: Road Condition
+        photo_remote_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Photo Remote Url
+        thumbnail_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Thumbnail Url
+        user_id:
+          type: string
+          title: User Id
+        display_name:
+          type: string
+          title: Display Name
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+        sync_status:
+          type: string
+          const: TERKIRIM
+          title: Sync Status
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+        kind:
+          type: string
+          const: followup
+          title: Kind
+      type: object
+      required:
+      - server_followup_id
+      - server_report_id
+      - followup_id
+      - synced_at
+      - road_condition
+      - photo_remote_url
+      - thumbnail_url
+      - user_id
+      - display_name
+      - note
+      - sync_status
+      - created_at
+      - updated_at
+      - kind
+      title: HistoryFollowup
+    HistoryReport:
+      properties:
+        server_report_id:
+          type: string
+          title: Server Report Id
+        report_id:
+          type: string
+          title: Report Id
+        user_id:
+          type: string
+          title: User Id
+        display_name:
+          type: string
+          title: Display Name
+        category:
+          type: string
+          title: Category
+        severity:
+          type: string
+          title: Severity
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        region_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Region Name
+        latitude:
+          type: number
+          title: Latitude
+        longitude:
+          type: number
+          title: Longitude
+        gps_source:
+          type: string
+          title: Gps Source
+        gps_accuracy:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Gps Accuracy
+        photo_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Photo Url
+        thumbnail_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Thumbnail Url
+        road_condition:
+          type: string
+          enum:
+          - MASIH_RUSAK
+          - SEDANG_DIPERBAIKI
+          - SUDAH_DIPERBAIKI
+          title: Road Condition
+        followup_count:
+          type: integer
+          title: Followup Count
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        kind:
+          type: string
+          const: report
+          title: Kind
+        sync_status:
+          type: string
+          const: TERKIRIM
+          title: Sync Status
+        synced_at:
+          type: string
+          format: date-time
+          title: Synced At
+      type: object
+      required:
+      - server_report_id
+      - report_id
+      - user_id
+      - display_name
+      - category
+      - severity
+      - description
+      - region_name
+      - latitude
+      - longitude
+      - gps_source
+      - gps_accuracy
+      - photo_url
+      - thumbnail_url
+      - road_condition
+      - followup_count
+      - created_at
+      - kind
+      - sync_status
+      - synced_at
+      title: HistoryReport
+    LoginRequest:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+        password:
+          type: string
+          maxLength: 128
+          minLength: 1
+          title: Password
+      additionalProperties: false
+      type: object
+      required:
+      - email
+      - password
+      title: LoginRequest
+    Page_Followup_:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Followup'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: Page
+    Page_ReportCard_:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ReportCard'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: Page
+    Page_ReportHistory_:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ReportHistory'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: Page
+    Page_Union_HistoryReport__HistoryFollowup__:
+      properties:
+        items:
+          items:
+            anyOf:
+            - $ref: '#/components/schemas/HistoryReport'
+            - $ref: '#/components/schemas/HistoryFollowup'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: Page
+    Page_Update_:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Update'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: Page
+    RefreshTokenRequest:
+      properties:
+        refresh_token:
+          type: string
+          maxLength: 512
+          minLength: 16
+          title: Refresh Token
+      additionalProperties: false
+      type: object
+      required:
+      - refresh_token
+      title: RefreshTokenRequest
+    RegisterRequest:
+      properties:
+        display_name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Display Name
+        email:
+          type: string
+          format: email
+          title: Email
+        password:
+          type: string
+          maxLength: 128
+          minLength: 8
+          title: Password
+      additionalProperties: false
+      type: object
+      required:
+      - display_name
+      - email
+      - password
+      title: RegisterRequest
+    ReportCard:
+      properties:
+        server_report_id:
+          type: string
+          title: Server Report Id
+        report_id:
+          type: string
+          title: Report Id
+        user_id:
+          type: string
+          title: User Id
+        display_name:
+          type: string
+          title: Display Name
+        category:
+          type: string
+          title: Category
+        severity:
+          type: string
+          title: Severity
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        region_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Region Name
+        latitude:
+          type: number
+          title: Latitude
+        longitude:
+          type: number
+          title: Longitude
+        gps_source:
+          type: string
+          title: Gps Source
+        gps_accuracy:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Gps Accuracy
+        photo_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Photo Url
+        thumbnail_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Thumbnail Url
+        road_condition:
+          type: string
+          enum:
+          - MASIH_RUSAK
+          - SEDANG_DIPERBAIKI
+          - SUDAH_DIPERBAIKI
+          title: Road Condition
+        followup_count:
+          type: integer
+          title: Followup Count
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - server_report_id
+      - report_id
+      - user_id
+      - display_name
+      - category
+      - severity
+      - description
+      - region_name
+      - latitude
+      - longitude
+      - gps_source
+      - gps_accuracy
+      - photo_url
+      - thumbnail_url
+      - road_condition
+      - followup_count
+      - created_at
+      title: ReportCard
+    ReportHistory:
+      properties:
+        report_id:
+          type: string
+          title: Report Id
+        server_report_id:
+          type: string
+          title: Server Report Id
+        synced_at:
+          type: string
+          format: date-time
+          title: Synced At
+        road_condition:
+          type: string
+          enum:
+          - MASIH_RUSAK
+          - SEDANG_DIPERBAIKI
+          - SUDAH_DIPERBAIKI
+          title: Road Condition
+        photo_remote_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Photo Remote Url
+        thumbnail_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Thumbnail Url
+        category:
+          type: string
+          title: Category
+        severity:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Severity
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        latitude:
+          type: number
+          title: Latitude
+        longitude:
+          type: number
+          title: Longitude
+        gps_source:
+          type: string
+          title: Gps Source
+        gps_accuracy:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Gps Accuracy
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        sync_status:
+          type: string
+          const: TERKIRIM
+          title: Sync Status
+      type: object
+      required:
+      - report_id
+      - server_report_id
+      - synced_at
+      - road_condition
+      - photo_remote_url
+      - thumbnail_url
+      - category
+      - severity
+      - description
+      - latitude
+      - longitude
+      - gps_source
+      - gps_accuracy
+      - created_at
+      - sync_status
+      title: ReportHistory
+    ReportReceipt:
+      properties:
+        report_id:
+          type: string
+          title: Report Id
+        server_report_id:
+          type: string
+          title: Server Report Id
+        synced_at:
+          type: string
+          format: date-time
+          title: Synced At
+        road_condition:
+          type: string
+          enum:
+          - MASIH_RUSAK
+          - SEDANG_DIPERBAIKI
+          - SUDAH_DIPERBAIKI
+          title: Road Condition
+        photo_remote_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Photo Remote Url
+        thumbnail_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Thumbnail Url
+      type: object
+      required:
+      - report_id
+      - server_report_id
+      - synced_at
+      - road_condition
+      - photo_remote_url
+      - thumbnail_url
+      title: ReportReceipt
+    StatusMessageResponse:
+      properties:
+        status:
+          type: string
+          title: Status
+          default: ok
+        message:
+          type: string
+          title: Message
+      type: object
+      required:
+      - message
+      title: StatusMessageResponse
+    Update:
+      properties:
+        event_id:
+          type: string
+          title: Event Id
+        report_owner_user_id:
+          type: string
+          title: Report Owner User Id
+        actor_user_id:
+          type: string
+          title: Actor User Id
+        display_name:
+          type: string
+          title: Display Name
+        followup_id:
+          type: string
+          title: Followup Id
+        server_followup_id:
+          type: string
+          title: Server Followup Id
+        server_report_id:
+          type: string
+          title: Server Report Id
+        road_condition:
+          anyOf:
+          - type: string
+            enum:
+            - MASIH_RUSAK
+            - SEDANG_DIPERBAIKI
+            - SUDAH_DIPERBAIKI
+          - type: 'null'
+          title: Road Condition
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+        followup_count:
+          type: integer
+          title: Followup Count
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - event_id
+      - report_owner_user_id
+      - actor_user_id
+      - display_name
+      - followup_id
+      - server_followup_id
+      - server_report_id
+      - road_condition
+      - note
+      - followup_count
+      - created_at
+      title: Update
+    UpdatePasswordRequest:
+      properties:
+        current_password:
+          type: string
+          maxLength: 128
+          minLength: 1
+          title: Current Password
+        new_password:
+          type: string
+          maxLength: 128
+          minLength: 8
+          title: New Password
+      additionalProperties: false
+      type: object
+      required:
+      - current_password
+      - new_password
+      title: UpdatePasswordRequest
+    UpdateProfileRequest:
+      properties:
+        display_name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Display Name
+      additionalProperties: false
+      type: object
+      required:
+      - display_name
+      title: UpdateProfileRequest
+    UserProfileResponse:
+      properties:
+        user_id:
+          type: string
+          title: User Id
+        display_name:
+          type: string
+          title: Display Name
+        email:
+          type: string
+          title: Email
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - user_id
+      - display_name
+      - email
+      - created_at
+      - updated_at
+      title: UserProfileResponse
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      scheme: bearer

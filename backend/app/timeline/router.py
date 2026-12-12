@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import threading
-import warnings
-from collections.abc import Iterable
-from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal, Protocol
+from datetime import UTC, datetime
+from typing import Annotated, Literal
 from uuid import UUID, uuid4, uuid5
 
+from app.core.media import cleanup_orphan_media as cleanup_orphan_followup_media
+from app.core.media import FileMedia as PrivateMedia, get_private_media as get_timeline_media, MAX_MEDIA_BYTES as MAX_BYTES, thumbnail
+from app.core.api_types import Deleted, Detail, Followup, FollowupReceipt, HistoryReport, HistoryFollowup, Page, ReportCard, Update
 from app.core.database import get_db
 from app.core.security import CurrentUser, get_current_user
 from app.models.tables import (
@@ -20,57 +20,20 @@ from app.models.tables import (
     ReportTable,
     UserTable,
 )
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/v1", tags=["timeline", "followups"])
-MAX_BYTES = 2_000_000
+
 VALID_CONDITIONS = {"MASIH_RUSAK", "SEDANG_DIPERBAIKI", "SUDAH_DIPERBAIKI"}
 
 _event_lock = threading.Lock()
 _last_event_us = 0
-
-
-class PrivateMedia(Protocol):
-    """Kompatibel dengan kontrak penyimpanan media privat bersama (Hasyfi/Ikhsan)."""
-
-    def put(self, key: str, content: bytes) -> None: ...
-    def discard(self, key: str) -> None: ...
-    def read(self, key: str) -> bytes: ...
-    def followup_objects(self) -> Iterable[tuple[str, datetime]]: ...
-
-
-def get_timeline_media() -> PrivateMedia:
-    raise HTTPException(
-        status_code=503,
-        detail={"code": "MEDIA_UNAVAILABLE", "message": "Penyimpanan media belum terpasang."},
-    )
-
-
-def cleanup_orphan_followup_media(
-    db: Session,
-    storage: PrivateMedia,
-    now: datetime,
-) -> None:
-    """Membersihkan file media yatim lebih dari 24 jam dengan pengecekan referensi DB."""
-    cutoff = now.astimezone(UTC) - timedelta(hours=24)
-    for key, modified_at in storage.followup_objects():
-        mod_utc = modified_at.replace(tzinfo=UTC) if modified_at.tzinfo is None else modified_at.astimezone(UTC)
-        if (
-            mod_utc <= cutoff
-            and db.scalar(
-                select(MediaAssetTable.media_id)
-                .where(MediaAssetTable.storage_key == key)
-                .limit(1)
-            )
-            is None
-        ):
-            storage.discard(key)
 
 
 class FollowupUploadData(BaseModel):
@@ -101,18 +64,6 @@ def _next_event_id(now: datetime) -> str:
             now_us = _last_event_us + 1
         _last_event_us = now_us
     return f"{now_us:020d}-{uuid4().hex[:8]}"
-
-
-def _thumbnail(content: bytes) -> bytes:
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", Image.DecompressionBombWarning)
-        with Image.open(io.BytesIO(content), formats=["JPEG", "PNG"]) as image:
-            image.verify()
-        with Image.open(io.BytesIO(content), formats=["JPEG", "PNG"]) as image:
-            image.thumbnail((320, 320))
-            out = io.BytesIO()
-            image.convert("RGB").save(out, format="JPEG")
-            return out.getvalue()
 
 
 def _public_media_url(asset: MediaAssetTable | None) -> str | None:
@@ -180,6 +131,7 @@ def _serialize_report_card(
         "latitude": report.latitude,
         "longitude": report.longitude,
         "gps_source": report.gps_source,
+        "gps_accuracy": report.gps_accuracy,
         "photo_url": _public_media_url(media.get("report")),
         "thumbnail_url": _public_media_url(media.get("report_thumbnail")),
         "road_condition": report.road_condition or "MASIH_RUSAK",
@@ -208,7 +160,7 @@ def _serialize_followup(
         "sync_status": "TERKIRIM",
         "created_at": ts,
         "updated_at": ts,
-        "synced_at": ts,
+        "synced_at": _iso_utc(item.synced_at or item.created_at),
     }
 
 
@@ -220,7 +172,7 @@ def _followup_receipt(
         "followup_id": item.client_followup_id,
         "server_followup_id": item.server_followup_id,
         "server_report_id": item.server_report_id,
-        "synced_at": _iso_utc(item.created_at),
+        "synced_at": _iso_utc(item.synced_at or item.created_at),
         "road_condition": item.road_condition,
         "photo_remote_url": _public_media_url(media.get("followup")),
         "thumbnail_url": _public_media_url(media.get("followup_thumbnail")),
@@ -254,7 +206,7 @@ def _payload_fingerprint(
 # ---------- B5-D-read (Checkpoint Baca) ----------
 
 
-@router.get("/reports")
+@router.get("/reports", response_model=Page[ReportCard])
 def list_timeline(
     _user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
@@ -312,7 +264,7 @@ def list_timeline(
     }
 
 
-@router.get("/reports/{report_id}")
+@router.get("/reports/{report_id}", response_model=Detail)
 def get_report_detail(
     report_id: str,
     _user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -354,7 +306,7 @@ def get_report_detail(
     return card
 
 
-@router.get("/reports/{report_id}/followups")
+@router.get("/reports/{report_id}/followups", response_model=Page[Followup])
 def list_report_followups(
     report_id: str,
     _user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -403,7 +355,7 @@ def list_report_followups(
     }
 
 
-@router.get("/timeline/media/{media_id}")
+@router.get("/timeline/media/{media_id}", response_class=Response, responses={200: {"content": {"image/jpeg": {}, "image/png": {}}}})
 def get_public_media(
     media_id: str,
     _user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -428,10 +380,10 @@ def get_public_media(
 # ---------- B5-D-write (Checkpoint Tulis) ----------
 
 
-@router.post("/reports/{report_id}/followups", status_code=201)
+@router.post("/reports/{report_id}/followups", status_code=201, response_model=FollowupReceipt)
 def create_followup(
     report_id: str,
-    data: Annotated[str, Form()],
+    data: Annotated[str, Form(json_schema_extra={"contentMediaType": "application/json", "contentSchema": FollowupUploadData.model_json_schema()})],
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     storage: Annotated[PrivateMedia, Depends(get_timeline_media)],
@@ -445,7 +397,7 @@ def create_followup(
     if body.server_report_id is not None and body.server_report_id != report_id:
         return _error(422, "INVALID_FOLLOWUP", "ID laporan induk tidak cocok.")
 
-    parent = db.get(ReportTable, report_id)
+    parent = db.get(ReportTable, report_id, with_for_update=True)
     if parent is None:
         return _error(404, "REPORT_NOT_FOUND", "Laporan induk tidak ditemukan.")
 
@@ -457,7 +409,7 @@ def create_followup(
             return _error(413, "PHOTO_TOO_LARGE", "Foto melebihi 2 MB.")
         if content or photo.filename:
             try:
-                preview = _thumbnail(content)
+                preview = thumbnail(content)
             except (
                 UnidentifiedImageError,
                 OSError,
@@ -469,6 +421,7 @@ def create_followup(
                 return _error(415, "INVALID_PHOTO", "Foto harus JPEG atau PNG yang valid.")
 
     fingerprint = _payload_fingerprint(report_id, body, content)
+    request_hash = hashlib.sha256(body.model_dump_json(exclude={"server_report_id"}).encode() + fingerprint.encode()).hexdigest()
     now = datetime.now(UTC)
     followup = FollowupTable(
         server_followup_id=str(uuid4()),
@@ -477,7 +430,9 @@ def create_followup(
         user_id=user.user_id,
         road_condition=body.road_condition,
         note=body.note,
-        created_at=now,
+        request_hash=request_hash,
+        created_at=(body.created_at.astimezone(UTC) if body.created_at and body.created_at.tzinfo else body.created_at) or now,
+        synced_at=now,
     )
     db.add(followup)
     try:
@@ -500,6 +455,7 @@ def create_followup(
             prior.server_report_id == report_id
             and prior.road_condition == body.road_condition
             and prior.note == body.note
+            and (body.created_at is None or _iso_utc(prior.created_at) == _iso_utc(body.created_at))
         )
         if content:
             same_photo = prior_photo is not None and prior_photo.media_id == str(
@@ -507,7 +463,7 @@ def create_followup(
             )
         else:
             same_photo = prior_photo is None
-        if not (same_fields and same_photo):
+        if not (same_fields and same_photo) or (prior.request_hash is not None and prior.request_hash != request_hash):
             return _error(
                 409,
                 "PAYLOAD_CONFLICT",
@@ -566,7 +522,7 @@ def create_followup(
     return result
 
 
-@router.delete("/reports/{report_id}/followups/{server_followup_id}")
+@router.delete("/reports/{report_id}/followups/{server_followup_id}", response_model=Deleted)
 def delete_followup(
     report_id: str,
     server_followup_id: str,
@@ -580,7 +536,7 @@ def delete_followup(
     if followup.user_id != user.user_id:
         return _error(403, "FORBIDDEN", "Tidak diizinkan menghapus tindak lanjut milik pengguna lain.")
 
-    parent = db.get(ReportTable, report_id)
+    parent = db.get(ReportTable, report_id, with_for_update=True)
     media_rows = db.scalars(
         select(MediaAssetTable).where(
             MediaAssetTable.entity_id == server_followup_id,
@@ -590,6 +546,7 @@ def delete_followup(
     keys_to_discard = [m.storage_key for m in media_rows]
     for m in media_rows:
         db.delete(m)
+    db.execute(delete(FollowupEventTable).where(FollowupEventTable.server_followup_id == server_followup_id))
     db.delete(followup)
     db.flush()
     new_condition = _recalculate_road_condition(db, parent) if parent is not None else "MASIH_RUSAK"
@@ -600,7 +557,7 @@ def delete_followup(
     return {"deleted": True, "road_condition": new_condition}
 
 
-@router.get("/me/history")
+@router.get("/me/history", response_model=Page[HistoryReport | HistoryFollowup])
 def list_my_combined_history(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
@@ -636,7 +593,7 @@ def list_my_combined_history(
                 media=report_media.get(r.server_report_id, {}),
             ),
             "sync_status": "TERKIRIM",
-            "synced_at": _iso_utc(r.created_at),
+            "synced_at": _iso_utc(r.synced_at or r.created_at),
         }
         entries.append((sort_key, payload))
 
@@ -671,7 +628,7 @@ def list_my_combined_history(
     }
 
 
-@router.get("/me/followup-updates")
+@router.get("/me/followup-updates", response_model=Page[Update])
 def list_my_followup_updates(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],

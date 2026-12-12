@@ -12,7 +12,6 @@ from app.models.tables import FollowupEventTable, FollowupTable, MediaAssetTable
 from app.timeline.router import (
     cleanup_orphan_followup_media,
     get_timeline_media,
-    router as timeline_router,
 )
 from fastapi import Header
 from fastapi.testclient import TestClient
@@ -42,7 +41,7 @@ class FixtureMedia:
     def read(self, key: str) -> bytes:
         return (self.root / key).read_bytes()
 
-    def followup_objects(self):
+    def objects(self):
         return [
             (p.name, datetime.fromtimestamp(p.stat().st_mtime, UTC))
             for p in self.root.iterdir()
@@ -61,6 +60,7 @@ def env(tmp_path):
     mysql_url = os.environ.get("ASPAL_B5D_TEST_MYSQL_URL")
     if mysql_url:
         engine = create_engine(mysql_url, future=True)
+        assert engine.url.database.startswith("aspal_test_")
     else:
         engine = create_engine(
             "sqlite+pysqlite:///:memory:",
@@ -93,7 +93,6 @@ def env(tmp_path):
 
     media = FixtureMedia(tmp_path)
     app = create_app()
-    app.include_router(timeline_router)
 
     def override_db():
         with Session(engine) as db:
@@ -170,7 +169,6 @@ def _seed_report(
 
 def test_endpoints_require_authentication_by_default():
     app = create_app()
-    app.include_router(timeline_router)
     client = TestClient(app)
 
     for method, url in [

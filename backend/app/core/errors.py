@@ -1,6 +1,7 @@
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 
 
 class ApiAppException(Exception):
@@ -21,11 +22,23 @@ def register_exception_handlers(app: FastAPI) -> None:
             content={"code": exc.code, "message": exc.message},
         )
 
+    @app.exception_handler(HTTPException)
+    async def handle_http_error(_request: Request, exc: HTTPException) -> JSONResponse:
+        detail = exc.detail
+        body = detail if isinstance(detail, dict) and "code" in detail and "message" in detail else {
+            "code": f"HTTP_{exc.status_code}", "message": str(detail)
+        }
+        return JSONResponse(body, status_code=exc.status_code, headers=exc.headers)
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(_request: Request, _exc: Exception) -> JSONResponse:
+        return JSONResponse({"code": "INTERNAL_ERROR", "message": "Kesalahan server."}, status_code=500)
+
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(
         _request: Request, _exc: RequestValidationError
     ) -> JSONResponse:
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=422,
             content={"code": "VALIDATION_ERROR", "message": "Data permintaan tidak valid."},
         )

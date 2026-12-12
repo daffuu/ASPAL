@@ -1,3 +1,6 @@
+import io
+
+from PIL import Image
 import pytest
 
 from app.core.errors import ApiAppException
@@ -5,9 +8,11 @@ from app.core.media import MAX_MEDIA_BYTES, MediaStorageError, delete_private_me
 
 
 def test_save_and_delete_private_media(tmp_path):
-    key, size = save_private_media(tmp_path, "usr-001", b"fake-jpg-bytes", "foto.jpg")
+    image = io.BytesIO()
+    Image.new("RGB", (1, 1)).save(image, format="JPEG")
+    key, size = save_private_media(tmp_path, "usr-001", image.getvalue(), "foto.jpg")
     assert key.startswith("usr-001/")
-    assert size == len(b"fake-jpg-bytes")
+    assert size == len(image.getvalue())
     assert (tmp_path / key).is_file()
 
     delete_private_media(tmp_path, key)

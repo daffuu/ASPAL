@@ -18,9 +18,7 @@ from app.models.tables import UserSessionTable, UserTable
 from app.modules.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
     REFRESH_TOKEN_EXPIRE_DAYS,
-    build_auth_router,
     hash_refresh_token,
-    register_auth_exception_handlers,
 )
 
 
@@ -49,6 +47,8 @@ def _create_test_engine(db_url: str):
             connect_args={"check_same_thread": False},
             future=True,
         )
+    from sqlalchemy.engine import make_url
+    assert make_url(db_url).database.startswith("aspal_test_")
     return create_engine(db_url, pool_pre_ping=True, future=True)
 
 
@@ -61,9 +61,7 @@ def auth_env():
     Base.metadata.create_all(bind=engine)
     SessionFactory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
-    app = create_app()
-    register_auth_exception_handlers(app)
-    app.include_router(build_auth_router(now_fn=clock.now), prefix="/api/v1")
+    app = create_app(now_fn=clock.now)
 
     def override_get_db():
         db = SessionFactory()
@@ -146,9 +144,7 @@ def test_register_duplicate_email_concurrent(tmp_path: Path):
     SessionFactory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     clock = MutableClock()
 
-    app = create_app()
-    register_auth_exception_handlers(app)
-    app.include_router(build_auth_router(now_fn=clock.now), prefix="/api/v1")
+    app = create_app(now_fn=clock.now)
 
     def override_get_db():
         db = SessionFactory()

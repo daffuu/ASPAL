@@ -3,12 +3,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.errors import register_exception_handlers as register_auth_exception_handlers
 from app.modules.auth.schemas import (
     AuthTokensResponse,
     LoginRequest,
@@ -23,6 +22,7 @@ from app.modules.auth.security import (
     AuthenticatedUser,
     build_current_user_dependency,
     utc_now,
+    get_current_user_jwt,
 )
 from app.modules.auth.service import AuthService
 
@@ -34,7 +34,7 @@ def build_auth_router(
     """Membuat router autentikasi ASPAL sesuai kontrak OpenAPI v1 (P0)."""
     router = APIRouter(prefix="/auth", tags=["auth"])
     service = AuthService(now_fn=now_fn)
-    current_user_dep = build_current_user_dependency(now_fn=now_fn)
+    current_user_dep = get_current_user_jwt if now_fn is utc_now else build_current_user_dependency(now_fn=now_fn)
 
     @router.post(
         "/register",
@@ -131,33 +131,6 @@ def build_auth_router(
         return StatusMessageResponse(message="Kata sandi berhasil diperbarui.")
 
     return router
-
-
-def register_auth_exception_handlers(app: FastAPI) -> None:
-    """Normalisasi HTTPException dan RequestValidationError ke format {'code','message'}."""
-
-    @app.exception_handler(HTTPException)
-    async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:
-        if isinstance(exc.detail, dict) and "code" in exc.detail and "message" in exc.detail:
-            body = {"code": str(exc.detail["code"]), "message": str(exc.detail["message"])}
-        else:
-            body = {
-                "code": f"HTTP_{exc.status_code}",
-                "message": str(exc.detail) if exc.detail else "Terjadi kesalahan permintaan.",
-            }
-        return JSONResponse(status_code=exc.status_code, content=body)
-
-    @app.exception_handler(RequestValidationError)
-    async def validation_exception_handler(
-        _request: Request,
-        exc: RequestValidationError,
-    ) -> JSONResponse:
-        errors = exc.errors()
-        first_msg = errors[0].get("msg", "Data permintaan tidak valid.") if errors else "Data permintaan tidak valid."
-        return JSONResponse(
-            status_code=422,
-            content={"code": "VALIDATION_ERROR", "message": str(first_msg)},
-        )
 
 
 router = build_auth_router()

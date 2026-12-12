@@ -1,4 +1,4 @@
-from app.core.security import CurrentUser, get_current_user
+from app.core.security import CurrentUser
 from app.models.tables import ReportTable, UserTable
 
 
@@ -8,12 +8,10 @@ def test_health_endpoint(client):
     assert resp.json()["status"] == "ok"
 
 
-def test_get_current_user_rejects_by_default():
-    try:
-        get_current_user()
-        assert False, "Seharusnya melempar 401"
-    except Exception as exc:
-        assert getattr(exc, "status_code", None) == 401
+def test_get_current_user_rejects_by_default(client):
+    resp = client.get("/api/v1/auth/me")
+    assert resp.status_code == 401
+    assert resp.json()["code"] == "AUTH_REQUIRED"
 
 
 def test_seed_user_and_report_schema(db_session):

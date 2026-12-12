@@ -60,3 +60,5 @@ ISSUE_ASPAL.md
 backend/.venv/
 **/__pycache__/
 .pytest_cache/
+backend/.env
+backend/private-media/

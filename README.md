@@ -40,22 +40,37 @@ Saat aplikasi dijalankan, `AuthModule` memakai `MockAuthRemoteDataSource` di mem
    flutter run -d <ID_ANDROID>
    ```
 
-## Menjalankan Backend FastAPI & MySQL Lokal
+## Backend FastAPI dan MySQL 8.4 lokal
 
-1. Salin `backend/.env.example` menjadi `backend/.env` dan sesuaikan nilainya (jangan pernah commit `.env` atau secret ke repository).
-2. Jalankan MySQL 8.4 lokal menggunakan Docker Compose:
-   ```sh
-   cd backend
-   docker compose up -d mysql
-   ```
-3. Pasang dependensi Python dan jalankan migrasi Alembic:
-   ```sh
-   pip install -r requirements.txt
-   alembic upgrade head
-   ```
-4. Jalankan server FastAPI lokal dan pengujian backend:
-   ```sh
-   uvicorn app.main:app --reload --port 8000
-   python -m pytest -q
-   ```
-5. Endpoint health check tersedia di `GET http://localhost:8000/api/v1/health`.
+Dari root proyek, jalankan PowerShell dengan Docker Desktop dalam mode Linux containers.
+
+```powershell
+Set-Location backend
+if (!(Test-Path .env)) {
+    $config = Get-Content .env.example -Raw
+    foreach ($key in 'MYSQL_PASSWORD', 'MYSQL_ROOT_PASSWORD', 'ASPAL_JWT_SECRET') {
+        $bytes = New-Object byte[] 32
+        $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+        $rng.GetBytes($bytes)
+        $rng.Dispose()
+        $value = [BitConverter]::ToString($bytes).Replace('-', '')
+        $config = $config.Replace("$key=", "$key=$value")
+    }
+    Set-Content -LiteralPath .env -Value $config -Encoding ascii
+}
+docker compose up -d --build
+docker compose ps
+Invoke-RestMethod http://localhost:8000/health
+```
+
+Untuk instalasi yang sudah memiliki `.env`, cocokkan nama variabel dengan `.env.example` dan gunakan password volume MySQL yang sudah ada. API menunggu MySQL, menerapkan Alembic, lalu mendengarkan pada loopback port 8000. MySQL hanya tersedia di jaringan Compose. Volume MySQL dan media bertahan setelah `docker compose down`. Service `media_cleanup` memeriksa file berusia minimal 24 jam terhadap database setiap hari.
+
+### Kontrak untuk Flutter
+
+Skema request, response dan parameter tersedia di [OpenAPI v1](docs/openapi_v1.yaml) dan `/openapi.json` pada server. Base URL emulator Android adalah `http://10.0.2.2:8000/api/v1`. Untuk perangkat USB gunakan `adb reverse tcp:8000 tcp:8000` dan base URL `http://127.0.0.1:8000/api/v1`.
+
+- Gunakan `/auth/me` (GET/PATCH) dan `/auth/password` (PATCH). Kirim Bearer access token ke endpoint privat dan saat mengunduh gambar, termasuk media timeline. Respons error berisi `code` dan `message`.
+- Unggah multipart dengan field teks `data` berisi JSON dan file `photo` (wajib pada laporan, opsional pada tindak lanjut). Gunakan UUID klien yang sama saat retry. Payload sama mengembalikan receipt 201 dengan server ID yang sama. Payload berbeda untuk UUID yang sama pada akun tersebut menghasilkan 409.
+- Kirim `created_at` saat pencatatan dalam ISO 8601 UTC atau dengan offset. `synced_at` pada receipt adalah waktu server. `gps_accuracy` opsional dalam meter. Foto JPEG/PNG maksimal 2.000.000 byte. URL media sudah diawali `/api/v1/` dan di-resolve terhadap origin.
+- Halaman memakai `items` dan `next_cursor`, dengan `limit` 1 sampai 10. Pertahankan filter dan akun untuk cursor berikutnya. Untuk delta `/me/followup-updates`, simpan cursor setelah seluruh event berhasil diproses. Halaman kosong dapat mengembalikan cursor sebelumnya.
+- Untuk suite pengujian, arahkan `ASPAL_DATABASE_URL` ke MySQL 8.4 dengan database uji terisolasi bernama `aspal_test_*`, lalu jalankan `python -m alembic upgrade head`. Gunakan tiga database uji terpisah untuk `ASPAL_TEST_DATABASE_URL`, `ASPAL_B5C_TEST_MYSQL_URL`, dan `ASPAL_B5D_TEST_MYSQL_URL`. Fixture modul dapat membuat ulang tabel. Setel `ASPAL_MEDIA_DIR` ke direktori sementara dan jalankan `python -m pytest -q -rfs` dari `backend`.

@@ -1,17 +1,17 @@
 """B5-C report routes. The integrator supplies the private media dependency."""
 
 import hashlib
-import io
-import warnings
-from collections.abc import Iterable
-from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal, Protocol
+from datetime import UTC, datetime
+from typing import Annotated, Literal
 from uuid import UUID, uuid4, uuid5
 
+from app.core.media import cleanup_orphan_media as cleanup_orphan_report_media
+from app.core.media import FileMedia as PrivateMedia, get_private_media as get_report_media, MAX_MEDIA_BYTES as MAX_BYTES, thumbnail
+from app.core.api_types import Page, ReportHistory, ReportReceipt
 from app.core.database import get_db
 from app.core.security import CurrentUser, get_current_user
 from app.models.tables import MediaAssetTable, ReportTable
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -20,36 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/v1", tags=["reports"])
-MAX_BYTES = 2_000_000
 
-
-class PrivateMedia(Protocol):
-    """put publishes a complete object atomically; discard is idempotent."""
-
-    def put(self, key: str, content: bytes) -> None: ...
-    def discard(self, key: str) -> None: ...
-    def read(self, key: str) -> bytes: ...
-    def report_objects(self) -> Iterable[tuple[str, datetime]]: ...
-
-
-def cleanup_orphan_report_media(db: Session, storage: PrivateMedia, now: datetime):
-    """Called by maintenance with a fresh session and report-scoped listing."""
-    cutoff = now - timedelta(hours=24)
-    for key, modified_at in storage.report_objects():
-        if (
-            modified_at <= cutoff
-            and db.scalar(
-                select(MediaAssetTable.media_id)
-                .where(MediaAssetTable.storage_key == key)
-                .limit(1)
-            )
-            is None
-        ):
-            storage.discard(key)
-
-
-def get_report_media() -> PrivateMedia:
-    raise HTTPException(503, detail="Penyimpanan media belum terpasang.")
 
 
 class UploadData(BaseModel):
@@ -67,18 +38,6 @@ class UploadData(BaseModel):
 
 def error(status, code, message):
     return JSONResponse(status_code=status, content={"code": code, "message": message})
-
-
-def thumbnail(content: bytes):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", Image.DecompressionBombWarning)
-        with Image.open(io.BytesIO(content), formats=["JPEG", "PNG"]) as image:
-            image.verify()
-        with Image.open(io.BytesIO(content), formats=["JPEG", "PNG"]) as image:
-            image.thumbnail((320, 320))
-            out = io.BytesIO()
-            image.convert("RGB").save(out, format="JPEG")
-            return out.getvalue()
 
 
 def assets(db, report):
@@ -100,20 +59,20 @@ def receipt(report, media):
     return {
         "report_id": report.client_report_id,
         "server_report_id": report.server_report_id,
-        "synced_at": report.created_at.replace(tzinfo=UTC).isoformat(),
+        "synced_at": (report.synced_at or report.created_at).replace(tzinfo=UTC).isoformat(),
         "photo_remote_url": (
             "/api/v1/media/" + photo_asset.media_id if photo_asset else None
         ),
         "thumbnail_url": (
             "/api/v1/media/" + thumb_asset.media_id if thumb_asset else None
         ),
-        "road_condition": report.road_condition or "MASIH_RUSAK",
+        "road_condition": "MASIH_RUSAK",  # Condition when the report was accepted.
     }
 
 
-@router.post("/reports", status_code=201)
+@router.post("/reports", status_code=201, response_model=ReportReceipt)
 def upload(
-    data: Annotated[str, Form()],
+    data: Annotated[str, Form(json_schema_extra={"contentMediaType": "application/json", "contentSchema": UploadData.model_json_schema()})],
     photo: Annotated[UploadFile, File()],
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
@@ -149,6 +108,9 @@ def upload(
         latitude=body.latitude,
         longitude=body.longitude,
         gps_source=body.gps_source,
+        gps_accuracy=body.gps_accuracy,
+        created_at=(body.created_at.astimezone(UTC) if body.created_at and body.created_at.tzinfo else body.created_at) or datetime.now(UTC),
+        synced_at=datetime.now(UTC),
         description=body.description,
         road_condition="MASIH_RUSAK",
     )
@@ -208,7 +170,7 @@ def upload(
     return result
 
 
-@router.get("/reports/mine")
+@router.get("/reports/mine", response_model=Page[ReportHistory])
 def mine(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
@@ -242,6 +204,8 @@ def mine(
             "latitude": r.latitude,
             "longitude": r.longitude,
             "gps_source": r.gps_source,
+            "gps_accuracy": r.gps_accuracy,
+            "created_at": r.created_at.replace(tzinfo=UTC).isoformat(),
             "sync_status": "TERKIRIM",
         }
         for r in rows[:limit]
@@ -252,7 +216,7 @@ def mine(
     }
 
 
-@router.get("/media/{media_id}")
+@router.get("/media/{media_id}", response_class=Response, responses={200: {"content": {"image/jpeg": {}, "image/png": {}}}})
 def report_media(
     media_id: str,
     user: Annotated[CurrentUser, Depends(get_current_user)],

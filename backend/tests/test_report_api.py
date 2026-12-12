@@ -11,7 +11,7 @@ from app.core.database import Base, get_db
 from app.core.security import CurrentUser, get_current_user
 from app.main import create_app
 from app.models.tables import MediaAssetTable, ReportTable, UserTable
-from app.reports.router import cleanup_orphan_report_media, get_report_media, router
+from app.reports.router import cleanup_orphan_report_media, get_report_media
 from fastapi import Header
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -37,7 +37,7 @@ class FixtureMedia:
     def read(self, key):
         return (self.root / key).read_bytes()
 
-    def report_objects(self):
+    def objects(self):
         return [
             (p.name, datetime.fromtimestamp(p.stat().st_mtime, UTC))
             for p in self.root.iterdir()
@@ -67,7 +67,6 @@ def api(tmp_path):
             )
         db.commit()
     app = create_app()
-    app.include_router(router)
     media = FixtureMedia(tmp_path)
 
     def session():

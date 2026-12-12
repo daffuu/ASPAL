@@ -15,15 +15,13 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import CurrentUser
 from app.models.tables import UserSessionTable, UserTable
 
 ACCESS_TOKEN_EXPIRE_MINUTES = 15
 REFRESH_TOKEN_EXPIRE_DAYS = 30
 JWT_ALGORITHM = "HS256"
-_DEV_FALLBACK_JWT_SECRET = "aspal-dev-only-jwt-secret-change-in-production-32bytes!"
+
 
 _password_hasher = PasswordHasher(type=Type.ID)
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -43,11 +41,7 @@ def get_jwt_secret() -> str:
     env_secret = os.getenv("ASPAL_JWT_SECRET")
     if env_secret and len(env_secret) >= 32:
         return env_secret
-    if settings.app_env.lower() == "production":
-        raise RuntimeError(
-            "ASPAL_JWT_SECRET wajib disetel (minimal 32 karakter) pada environment production."
-        )
-    return env_secret or _DEV_FALLBACK_JWT_SECRET
+    raise RuntimeError("ASPAL_JWT_SECRET wajib diisi minimal 32 karakter.")
 
 
 def hash_password(plain_password: str) -> str:
@@ -136,6 +130,12 @@ def decode_access_token(
             detail={"code": "TOKEN_EXPIRED", "message": "Access token telah kedaluwarsa."},
         )
     return payload
+
+
+@dataclass(frozen=True)
+class CurrentUser:
+    user_id: str
+    email: str
 
 
 @dataclass(frozen=True)

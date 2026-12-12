@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -5,6 +7,7 @@ _DEV_DEFAULT_DB_URL = "mysql+pymysql://aspal:aspal@localhost:3306/aspal"
 
 
 class Settings(BaseSettings):
+    media_dir: Path = Path("private-media")
     app_name: str = "ASPAL API"
     app_env: str = "development"
     database_url: str = _DEV_DEFAULT_DB_URL

@@ -10,7 +10,8 @@ class Base(DeclarativeBase):
     pass
 
 
-engine = create_engine(settings.database_url, pool_pre_ping=True, future=True)
+engine = create_engine(settings.database_url, pool_pre_ping=True,
+    isolation_level="READ COMMITTED" if settings.database_url.startswith("mysql") else None,)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
