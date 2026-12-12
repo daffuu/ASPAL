@@ -12,6 +12,7 @@ abstract interface class AuthLocalDataSource {
     required String refreshToken,
     required DateTime tokenExpiresAt,
     DateTime? offlineSessionExpiresAt,
+    int? sessionGeneration,
   });
   Future<void> updateDisplayName(String displayName);
   Future<User?> getCachedProfile();
@@ -24,8 +25,8 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
   AuthLocalDataSourceImpl({
     required SecureStorageService secureStorageService,
     required ProfileCacheService profileCacheService,
-  })  : _secureStorage = secureStorageService,
-        _profileCache = profileCacheService;
+  }) : _secureStorage = secureStorageService,
+       _profileCache = profileCacheService;
 
   final SecureStorageService _secureStorage;
   final ProfileCacheService _profileCache;
@@ -54,12 +55,14 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
     required String refreshToken,
     required DateTime tokenExpiresAt,
     DateTime? offlineSessionExpiresAt,
+    int? sessionGeneration,
   }) async {
     await _secureStorage.updateTokens(
       accessToken: accessToken,
       refreshToken: refreshToken,
       tokenExpiresAt: tokenExpiresAt,
       offlineSessionExpiresAt: offlineSessionExpiresAt,
+      sessionGeneration: sessionGeneration,
     );
   }
 
@@ -69,10 +72,7 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
     final current = await _profileCache.getProfile();
     if (current != null) {
       await _profileCache.saveProfile(
-        current.copyWith(
-          displayName: displayName,
-          updatedAt: DateTime.now(),
-        ),
+        current.copyWith(displayName: displayName, updatedAt: DateTime.now()),
       );
     }
   }

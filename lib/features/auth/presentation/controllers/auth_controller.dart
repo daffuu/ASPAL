@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
+import '../../../../core/contracts/ports.dart';
 import '../../data/datasources/auth_remote_data_source.dart';
+import '../../data/repositories/auth_repository_impl.dart';
 import '../../domain/models/auth_session.dart';
 import '../../domain/models/logout_result.dart';
 import '../../domain/models/user.dart';
@@ -12,6 +16,7 @@ enum AuthStatus {
   authenticating,
   authenticated,
   offlineAuthenticated,
+  sessionExpired,
   unauthenticated,
 }
 
@@ -23,19 +28,35 @@ class AuthController extends ChangeNotifier {
   AuthController({
     required this.authRepository,
     this.accountLocalDataGateway,
-  });
+    this.accountDataPort,
+    this.syncPort,
+  }) {
+    final repo = authRepository;
+    if (repo is AuthRepositoryImpl) {
+      _sessionExpiredSub = repo.sessionExpiredEvents.listen((expiredUserId) {
+        unawaited(handleSessionExpired(expiredUserId));
+      });
+    }
+  }
 
   final AuthRepository authRepository;
   final AccountLocalDataGateway? accountLocalDataGateway;
+  final AccountDataPort? accountDataPort;
+  final SyncPort? syncPort;
+
+  StreamSubscription<String>? _sessionExpiredSub;
 
   AuthStatus _status = AuthStatus.initial;
   User? _currentUser;
   AuthSession? _currentSession;
+  String? _expiredUserId;
   String? _errorMessage;
+  bool _isLoggingOut = false;
 
   AuthStatus get status => _status;
   User? get currentUser => _currentUser;
   AuthSession? get currentSession => _currentSession;
+  String? get expiredUserId => _expiredUserId;
   String? get errorMessage => _errorMessage;
 
   bool get isAuthenticated =>
@@ -44,6 +65,25 @@ class AuthController extends ChangeNotifier {
 
   bool get isOffline => _status == AuthStatus.offlineAuthenticated;
   bool get isLoading => _status == AuthStatus.authenticating;
+  bool get requiresReauth => _status == AuthStatus.sessionExpired;
+
+  /// Menangani transisi sesi berakhir (FR-02, M1-B):
+  /// menjeda sinkronisasi via [SyncPort.pauseAndDrain] TANPA menghapus draft/antrean lokal,
+  /// lalu meminta pengguna masuk kembali.
+  Future<void> handleSessionExpired(String userId) async {
+    if (_isLoggingOut) return;
+
+    _expiredUserId = userId;
+    _currentSession = null;
+    _currentUser = null;
+    _status = AuthStatus.sessionExpired;
+    _errorMessage = 'Sesi Anda telah berakhir. Masuk kembali untuk melanjutkan pengiriman data lokal.';
+    notifyListeners();
+
+    if (userId.isNotEmpty) {
+      await syncPort?.pauseAndDrain(userId);
+    }
+  }
 
   /// Inisialisasi awal saat aplikasi dibuka: memeriksa dan memulihkan sesi lokal.
   Future<void> initialize() async {
@@ -55,8 +95,11 @@ class AuthController extends ChangeNotifier {
       final session = await authRepository.restoreSession();
       if (session != null) {
         _currentSession = session;
+        _expiredUserId = null;
         final cached = await authRepository.getCachedProfile();
-        _currentUser = cached?.userId == session.userId ? cached : session.toUser();
+        _currentUser = cached?.userId == session.userId
+            ? cached
+            : session.toUser();
 
         // Tentukan apakah sesi berjalan dalam mode online penuh atau offline
         if (session.isAccessTokenExpired()) {
@@ -65,6 +108,11 @@ class AuthController extends ChangeNotifier {
           _status = AuthStatus.authenticated;
         }
       } else {
+        final repo = authRepository;
+        if (repo is AuthRepositoryImpl && repo.lastExpiredUserId != null) {
+          await handleSessionExpired(repo.lastExpiredUserId!);
+          return;
+        }
         _currentSession = null;
         _currentUser = null;
         _status = AuthStatus.unauthenticated;
@@ -78,7 +126,14 @@ class AuthController extends ChangeNotifier {
   }
 
   /// Melakukan login menggunakan email dan password.
+  ///
+  /// Jika sebelumnya dalam status [AuthStatus.sessionExpired] (M1-B):
+  /// - Login ulang dengan akun yang sama melanjutkan antrean (`resume` + `trigger`).
+  /// - Login dengan akun berbeda tetap mengisolasi antrean akun sebelumnya dan
+  ///   hanya memicu sinkronisasi untuk akun baru.
   Future<bool> login(String email, String password) async {
+    final previousExpiredUserId = _expiredUserId;
+    final wasSessionExpired = _status == AuthStatus.sessionExpired;
     _status = AuthStatus.authenticating;
     _errorMessage = null;
     notifyListeners();
@@ -90,16 +145,32 @@ class AuthController extends ChangeNotifier {
       );
       _currentSession = session;
       _currentUser = session.toUser();
+      _expiredUserId = null;
       _status = AuthStatus.authenticated;
       notifyListeners();
+
+      if (previousExpiredUserId != null && previousExpiredUserId.isNotEmpty) {
+        if (session.userId == previousExpiredUserId) {
+          await syncPort?.resume(session.userId);
+          await syncPort?.trigger(session.userId);
+        } else {
+          // Akun berbeda: akun lama tetap terjeda & terisolasi per user_id.
+          await syncPort?.trigger(session.userId);
+        }
+      }
+
       return true;
     } on AuthException catch (e) {
-      _status = AuthStatus.unauthenticated;
+      _status = wasSessionExpired
+          ? AuthStatus.sessionExpired
+          : AuthStatus.unauthenticated;
       _errorMessage = e.message;
       notifyListeners();
       return false;
     } catch (e) {
-      _status = AuthStatus.unauthenticated;
+      _status = wasSessionExpired
+          ? AuthStatus.sessionExpired
+          : AuthStatus.unauthenticated;
       _errorMessage = 'Terjadi kesalahan saat masuk: $e';
       notifyListeners();
       return false;
@@ -124,6 +195,7 @@ class AuthController extends ChangeNotifier {
       );
       _currentSession = session;
       _currentUser = session.toUser();
+      _expiredUserId = null;
       _status = AuthStatus.authenticated;
       notifyListeners();
       return true;
@@ -153,6 +225,12 @@ class AuthController extends ChangeNotifier {
       }
       _currentUser = user;
       notifyListeners();
+    } on InvalidTokenException {
+      // Transisi sessionExpired sudah ditangani melalui stream/handler
+      final userId = session?.userId;
+      if (userId != null && isAuthenticated && !_isLoggingOut) {
+        await handleSessionExpired(userId);
+      }
     } catch (_) {
       // Jika refresh profil gagal karena jaringan, pertahankan data cache
     }
@@ -167,7 +245,9 @@ class AuthController extends ChangeNotifier {
       );
       _currentUser = updatedUser;
       if (_currentSession != null) {
-        _currentSession = _currentSession!.copyWith(displayName: displayName);
+        _currentSession = _currentSession!.copyWith(
+          displayName: updatedUser.displayName,
+        );
       }
       notifyListeners();
       return true;
@@ -211,42 +291,68 @@ class AuthController extends ChangeNotifier {
   /// Status TERKIRIM tidak dihitung.
   Future<int> getUnsentItemCount() async {
     final userId = _currentUser?.userId ?? _currentSession?.userId;
-    if (userId == null || userId.isEmpty || accountLocalDataGateway == null) {
+    if (userId == null || userId.isEmpty) {
       return 0;
     }
-    return accountLocalDataGateway!.getUnsentItemCount(userId);
+    if (accountDataPort != null) {
+      return accountDataPort!.countUnsent(userId);
+    }
+    if (accountLocalDataGateway != null) {
+      return accountLocalDataGateway!.getUnsentItemCount(userId);
+    }
+    return 0;
   }
 
-  /// Melakukan logout dan membersihkan sesi serta data lokal akun.
+  /// Melakukan logout gabungan dan pembersihan sesi serta data lokal akun (FR-03, M1-C).
   ///
-  /// Jika pengguna mengonfirmasi logout atau antrean kosong:
-  /// 1. Beritahu server jika online.
-  /// 2. Hapus sesi di Secure Storage.
-  /// 3. Hapus cache profil di SharedPreferences.
-  /// 4. Panggil gateway untuk membersihkan draft & data lokal terikat akun.
+  /// Urutan aman saat pengguna mengonfirmasi logout (atau antrean kosong):
+  /// 1. Aktifkan guard logout agar refresh/callback in-flight tidak menghidupkan sesi lama.
+  /// 2. Hentikan worker & sinkronisasi aktif via `syncPort.pauseAndDrain(userId)`.
+  /// 3. Bersihkan data lokal (draft, antrean, foto, cache) milik `userId` target saja
+  ///    melalui `AccountDataPort` / `AccountLocalDataGateway` (`Device_ID` tetap utuh).
+  /// 4. Cabut sesi di server (jika online) dan hapus token + cache profil lokal.
   Future<LogoutResult> logout() async {
     final previousStatus = _status;
+    _isLoggingOut = true;
     _status = AuthStatus.authenticating;
     notifyListeners();
 
+    final repo = authRepository;
+    if (repo is AuthRepositoryImpl) {
+      repo.beginSignOutGuard();
+    }
+
     final userId = _currentUser?.userId ?? _currentSession?.userId;
 
-    // Bersihkan data lokal akun melalui gateway jika userId valid
     final LogoutResult result;
     try {
       if (userId != null && userId.isNotEmpty) {
-        await accountLocalDataGateway?.clearUserData(userId);
+        // Wajib hentikan worker/sync SEBELUM menghapus data lokal akun
+        await syncPort?.pauseAndDrain(userId);
+
+        if (accountDataPort != null) {
+          await accountDataPort!.clearAccount(userId);
+        } else {
+          await accountLocalDataGateway?.clearUserData(userId);
+        }
       }
       result = await authRepository.logout();
     } catch (_) {
+      if (repo is AuthRepositoryImpl) {
+        repo.abortSignOutGuard();
+      }
+      _isLoggingOut = false;
       _status = previousStatus;
       notifyListeners();
       rethrow;
     }
+
     _currentSession = null;
     _currentUser = null;
+    _expiredUserId = null;
     _status = AuthStatus.unauthenticated;
     _errorMessage = null;
+    _isLoggingOut = false;
     notifyListeners();
 
     return result;
@@ -256,5 +362,11 @@ class AuthController extends ChangeNotifier {
   void clearError() {
     _errorMessage = null;
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_sessionExpiredSub?.cancel());
+    super.dispose();
   }
 }

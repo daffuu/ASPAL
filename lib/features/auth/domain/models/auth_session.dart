@@ -1,3 +1,4 @@
+import '../../../../core/contracts/dtos.dart';
 import 'user.dart';
 
 class AuthSession {
@@ -10,6 +11,7 @@ class AuthSession {
     required this.tokenExpiresAt,
     required this.loggedInAt,
     required this.offlineSessionExpiresAt,
+    this.sessionGeneration = 1,
   });
 
   final String userId;
@@ -20,6 +22,7 @@ class AuthSession {
   final DateTime tokenExpiresAt;
   final DateTime loggedInAt;
   final DateTime offlineSessionExpiresAt;
+  final int sessionGeneration;
 
   /// Memeriksa apakah access token telah melewati batas masa berlaku.
   bool isAccessTokenExpired({DateTime? now}) {
@@ -42,10 +45,16 @@ class AuthSession {
   }
 
   User toUser() {
-    return User(
+    return User(userId: userId, displayName: displayName, email: email);
+  }
+
+  SessionSnapshot toSessionSnapshot({bool isAuthenticated = true}) {
+    return SessionSnapshot(
       userId: userId,
-      displayName: displayName,
-      email: email,
+      accessTokenExpiresAt: tokenExpiresAt,
+      offlineSessionExpiresAt: offlineSessionExpiresAt,
+      sessionGeneration: sessionGeneration,
+      isAuthenticated: isAuthenticated,
     );
   }
 
@@ -58,6 +67,7 @@ class AuthSession {
     DateTime? tokenExpiresAt,
     DateTime? loggedInAt,
     DateTime? offlineSessionExpiresAt,
+    int? sessionGeneration,
   }) {
     return AuthSession(
       userId: userId ?? this.userId,
@@ -69,6 +79,7 @@ class AuthSession {
       loggedInAt: loggedInAt ?? this.loggedInAt,
       offlineSessionExpiresAt:
           offlineSessionExpiresAt ?? this.offlineSessionExpiresAt,
+      sessionGeneration: sessionGeneration ?? this.sessionGeneration,
     );
   }
 
@@ -82,6 +93,7 @@ class AuthSession {
       'token_expires_at': tokenExpiresAt.toIso8601String(),
       'logged_in_at': loggedInAt.toIso8601String(),
       'offline_session_expires_at': offlineSessionExpiresAt.toIso8601String(),
+      'session_generation': sessionGeneration.toString(),
     };
   }
 
@@ -111,6 +123,7 @@ class AuthSession {
       tokenExpiresAt: DateTime.parse(tokenExpiresAtStr),
       loggedInAt: DateTime.parse(loggedInAtStr),
       offlineSessionExpiresAt: DateTime.parse(offlineSessionExpiresAtStr),
+      sessionGeneration: int.tryParse(map['session_generation'] ?? '') ?? 1,
     );
   }
 
