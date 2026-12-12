@@ -252,7 +252,7 @@ void main() {
   );
 
   group('FollowupQueueAdapter (P0 QueueAdapter contract)', () {
-    test('satisfies claimDue, claimNextDue, recoverExpiredClaims, releaseClaim, markRetry, markSent, and cache update', () async {
+    test('satisfies claimNextDue, recoverExpiredClaims, releaseClaim, markRetry, markSent, and cache update', () async {
       await feed.upsertPosts(TestFixtures.userBId, [
         FeedPost(
           serverReportId: 'srv-rpt-001',
@@ -287,20 +287,14 @@ void main() {
       expect(adapter.kind, SyncKind.followup);
       expect(await adapter.countPending(TestFixtures.userBId), 1);
 
-      final dueList = await adapter.claimDue(
-        TestFixtures.userBId,
-        clock.now(),
-        const Duration(minutes: 2),
-      );
-      expect(dueList.single.clientUuid, queued.followupId);
-      expect(dueList.single.payload.containsKey('user_id'), isFalse);
-
       final claim1 = (await adapter.claimNextDue(
         TestFixtures.userBId,
         clock.now(),
         const Duration(minutes: 2),
         1,
       ))!;
+      expect(claim1.item.clientUuid, queued.followupId);
+      expect(claim1.item.payload.containsKey('user_id'), isFalse);
       expect(claim1.item.syncStatus, SyncStatus.mengirim);
       expect(
         await adapter.claimNextDue(

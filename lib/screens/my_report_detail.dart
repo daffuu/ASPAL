@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart' show TileProvider;
 
 import '../features/auth/presentation/auth_scope.dart';
 import '../features/reports/domain/models/report.dart';
@@ -15,9 +16,11 @@ class MyReportDetail extends StatefulWidget {
     super.key,
     required this.reportId,
     required this.repository,
+    this.tileProvider,
   });
   final String reportId;
   final ReportRepository repository;
+  final TileProvider? tileProvider;
   @override
   State<MyReportDetail> createState() => _MyReportDetailState();
 }
@@ -131,6 +134,7 @@ class _MyReportDetailState extends State<MyReportDetail> {
             const SizedBox(height: 12),
             ReportStatusLabel(report.syncStatus),
             ReportLocationMap(
+              tileProvider: widget.tileProvider,
               latitude: data.latitude,
               longitude: data.longitude,
             ),

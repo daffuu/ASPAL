@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart' show TileProvider;
 
 import '../features/reports/domain/models/report.dart';
 import '../features/reports/domain/models/sync_status.dart';
@@ -12,9 +13,11 @@ class MyReportHistory extends StatefulWidget {
   const MyReportHistory({
     super.key,
     required this.repository,
+    this.tileProvider,
     this.active = true,
   });
   final ReportRepository repository;
+  final TileProvider? tileProvider;
   final bool active;
   @override
   State<MyReportHistory> createState() => _MyReportHistoryState();
@@ -99,8 +102,11 @@ class _MyReportHistoryState extends State<MyReportHistory> {
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            MyReportDetail(reportId: id, repository: widget.repository),
+        builder: (_) => MyReportDetail(
+          reportId: id,
+          repository: widget.repository,
+          tileProvider: widget.tileProvider,
+        ),
       ),
     );
     if (mounted) setState(_load);

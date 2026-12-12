@@ -24,6 +24,7 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../support/fake_ports.dart';
+import '../../support/memory_tiles.dart';
 
 class _Account extends Fake implements TokenProvider {
   String? id = 'user-a';
@@ -423,7 +424,12 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: MyReportHistory(repository: widgetRepo)),
+          home: Scaffold(
+            body: MyReportHistory(
+              repository: widgetRepo,
+              tileProvider: MemoryTiles(),
+            ),
+          ),
         ),
       );
       await settle();

@@ -52,16 +52,6 @@ class FollowupQueueAdapter implements QueueAdapter {
   );
 
   @override
-  Future<List<QueueItem>> claimDue(
-    String userId,
-    DateTime now,
-    Duration lease,
-  ) async {
-    final due = await _local.listDue(userId, now);
-    return due.map(_toQueueItem).toList();
-  }
-
-  @override
   Future<QueueClaim?> claimNextDue(
     String userId,
     DateTime now,

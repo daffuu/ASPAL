@@ -18,26 +18,18 @@ import 'package:aspal/screens/my_report_detail.dart';
 import 'package:aspal/widgets/state_views.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../../support/memory_tiles.dart';
+
 class _Account extends Fake implements TokenProvider {
   String? id = 'A';
   @override
   Future<String?> getUserId() async => id;
-}
-
-class _MemoryTiles extends TileProvider {
-  final image = MemoryImage(
-    base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC',
-    ),
-  );
-  @override
-  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) =>
-      image;
 }
 
 // Keep native file/database I/O on the real event loop in widget tests.
@@ -308,11 +300,18 @@ void main() {
         await seed('Rahasia', 'B', SyncStatus.draft, timestamp);
       });
       Widget detail(String id) => MaterialApp(
-        home: MyReportDetail(reportId: id, repository: ui),
+        home: MyReportDetail(
+          reportId: id,
+          repository: ui,
+          tileProvider: NetworkTileProvider(
+            httpClient: MockClient(
+              (_) async => throw const SocketException('Tile offline (test)'),
+            ),
+          ),
+        ),
       );
       await t.pumpWidget(detail('Lubang'));
       await settle(t);
-      // The widget test binding returns HTTP 400 for tile requests.
       expect(
         find.text('Peta dasar tidak tersedia.\nKoordinat: -6.1, 106.8'),
         findsOneWidget,
@@ -357,7 +356,7 @@ void main() {
           body: ReportLocationMap(
             latitude: report.content.latitude,
             longitude: report.content.longitude,
-            tileProvider: _MemoryTiles(),
+            tileProvider: MemoryTiles(),
           ),
         ),
       ),

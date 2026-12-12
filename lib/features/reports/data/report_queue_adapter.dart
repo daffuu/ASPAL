@@ -33,9 +33,8 @@ class ReportQueueAdapter implements QueueAdapter {
   Future<List<QueueItem>> _due(
     DatabaseExecutor db,
     String user,
-    DateTime now, {
-    int? limit,
-  }) async {
+    DateTime now,
+  ) async {
     // Normalize variable-width ISO fractions written by v1 before comparing.
     final stamp = now.toUtc().toIso8601String();
     final rows = await db.query(
@@ -44,7 +43,7 @@ class ReportQueueAdapter implements QueueAdapter {
       AND (next_retry_at IS NULL OR rtrim(next_retry_at,'Z') <= rtrim(?,'Z'))""",
       whereArgs: [user, stamp],
       orderBy: 'created_at, report_id',
-      limit: limit,
+      limit: 1,
     );
     return rows.map((r) => _item(r, SyncStatus.menungguSinyal)).toList();
   }
@@ -62,13 +61,6 @@ class ReportQueueAdapter implements QueueAdapter {
   );
 
   @override
-  Future<List<QueueItem>> claimDue(
-    String userId,
-    DateTime now,
-    Duration lease,
-  ) async => _due(await store.database, userId, now);
-
-  @override
   Future<QueueClaim?> claimNextDue(
     String userId,
     DateTime now,
@@ -78,7 +70,7 @@ class ReportQueueAdapter implements QueueAdapter {
     if (lease <= Duration.zero) throw ArgumentError.value(lease, 'lease');
     return (await store.database).transaction((tx) async {
       if (!await _active(userId, sessionGeneration)) return null;
-      final candidates = await _due(tx, userId, now, limit: 1);
+      final candidates = await _due(tx, userId, now);
       if (candidates.isEmpty) return null;
       final id = candidates.single.clientUuid;
       final token = const Uuid().v4();
