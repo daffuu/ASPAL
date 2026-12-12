@@ -1,4 +1,7 @@
+import 'package:flutter/widgets.dart';
 import 'package:workmanager/workmanager.dart';
+
+import '../../app_modules.dart';
 
 const String kBackgroundSyncTaskName = 'aspal_periodic_sync';
 const String kBackgroundSyncOneOffName = 'aspal_oneoff_sync';
@@ -6,13 +9,17 @@ const String kBackgroundSyncOneOffName = 'aspal_oneoff_sync';
 @pragma('vm:entry-point')
 void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
-    // Pada integrasi akhir (G5), inisialisasi AppDatabase, SessionPort,
-    // HttpApiClient, dan SyncEngine dijalankan di isolate ini.
-    return Future.value(true);
+    WidgetsFlutterBinding.ensureInitialized();
+    try {
+      await AppModules.runBackgroundWork();
+    } catch (_) {
+      // Best-effort WorkManager: hindari crash isolate saat offline/sesi habis.
+    }
+    return true;
   });
 }
 
-/// Pembungkus pendaftaran WorkManager untuk sinkronisasi latar belakang (FR-12).
+/// Pembungkus pendaftaran WorkManager untuk sinkronisasi latar belakang (FR-12, FR-28).
 class BackgroundSyncWorker {
   BackgroundSyncWorker({Workmanager? workmanager})
     : _workmanager = workmanager ?? Workmanager();
@@ -25,8 +32,9 @@ class BackgroundSyncWorker {
     kBackgroundSyncTaskName,
     kBackgroundSyncTaskName,
     frequency: const Duration(minutes: 15),
+    initialDelay: const Duration(minutes: 15),
     constraints: Constraints(networkType: NetworkType.connected),
-    existingWorkPolicy: ExistingWorkPolicy.keep,
+    existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
   );
 
   Future<void> triggerOneOffSync() => _workmanager.registerOneOffTask(
