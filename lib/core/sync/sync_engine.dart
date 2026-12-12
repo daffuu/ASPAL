@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import '../contracts/contracts.dart';
 
@@ -87,37 +88,73 @@ class SyncEngine implements SyncPort {
 
   Future<bool> _processClaim(QueueAdapter adapter, QueueClaim claim) async {
     final item = claim.item;
-    final endpoint = item.kind == SyncKind.report ? '/reports' : '/followups';
-    final uuidField = item.kind == SyncKind.report
-        ? 'client_report_id'
-        : 'client_followup_id';
+    final String endpoint;
+    final Map<String, dynamic> uploadPayload;
+    final String? photoPath =
+        item.photoPath != null && item.photoPath!.trim().isNotEmpty
+        ? item.photoPath
+        : null;
 
-    final fields = <String, String>{
-      uuidField: item.clientUuid,
-      for (final entry in item.payload.entries)
-        if (entry.value != null) entry.key: entry.value.toString(),
-    };
+    if (item.kind == SyncKind.report) {
+      if (photoPath == null) {
+        await adapter.markFailed(
+          claim,
+          const ApiFailure(
+            code: 'VALIDATION_ERROR',
+            message: 'Foto laporan wajib diisi.',
+            kind: ApiFailureKind.permanent,
+          ),
+        );
+        return false;
+      }
+      endpoint = '/reports';
+      uploadPayload = <String, dynamic>{
+        ...item.payload,
+        'report_id': item.payload['report_id'] ?? item.clientUuid,
+      };
+    } else {
+      final serverReportId = item.payload['server_report_id']
+          ?.toString()
+          .trim();
+      if (serverReportId == null || serverReportId.isEmpty) {
+        await adapter.markFailed(
+          claim,
+          const ApiFailure(
+            code: 'VALIDATION_ERROR',
+            message: 'ID laporan induk tidak tersedia untuk tindak lanjut.',
+            kind: ApiFailureKind.permanent,
+          ),
+        );
+        return false;
+      }
+      endpoint = '/reports/$serverReportId/followups';
+      uploadPayload = <String, dynamic>{
+        ...item.payload,
+        'followup_id': item.payload['followup_id'] ?? item.clientUuid,
+        'server_report_id': serverReportId,
+      };
+    }
 
     try {
       final response = await _apiClient.upload(
         endpoint,
-        fields: fields,
-        fileFieldName: item.photoPath != null ? 'photo' : null,
-        filePath: item.photoPath,
+        fields: {'data': jsonEncode(uploadPayload)},
+        fileFieldName: photoPath != null ? 'photo' : null,
+        filePath: photoPath,
       );
-      final data = response.data ?? const {};
-      final serverId =
-          data['server_report_id']?.toString() ??
-          data['server_followup_id']?.toString() ??
-          item.clientUuid;
-      final receipt = SyncReceipt(
-        clientUuid: item.clientUuid,
-        serverId: serverId,
-        syncedAt: _clock(),
-        photoRemoteUrl: data['photo_remote_url']?.toString(),
-        thumbnailUrl: data['thumbnail_url']?.toString(),
-        roadCondition: data['road_condition']?.toString(),
-      );
+      final data = response.data ?? const <String, dynamic>{};
+      final receipt = _parseReceipt(item, data);
+      if (receipt == null) {
+        await adapter.markFailed(
+          claim,
+          const ApiFailure(
+            code: 'INVALID_RECEIPT',
+            message: 'Receipt server tidak valid atau tidak lengkap.',
+            kind: ApiFailureKind.permanent,
+          ),
+        );
+        return false;
+      }
       await adapter.markSent(claim, receipt);
       return false;
     } on ApiFailure catch (err) {
@@ -127,6 +164,7 @@ class SyncEngine implements SyncPort {
       }
       if (err.code == 'NO_NETWORK') {
         await adapter.releaseClaim(claim);
+        unawaited(_connectivityPort.isServerReachable());
         return true;
       }
       if (err.isPermanent) {
@@ -142,10 +180,65 @@ class SyncEngine implements SyncPort {
               0,
               backoffDurations.length - 1,
             )];
-        await adapter.markRetry(claim, err, _clock().add(backoff));
+        final retryAfter = err.retryAfter;
+        final delay = retryAfter != null && retryAfter > backoff
+            ? retryAfter
+            : backoff;
+        await adapter.markRetry(claim, err, _clock().add(delay));
       }
       return false;
     }
+  }
+
+  SyncReceipt? _parseReceipt(QueueItem item, Map<String, dynamic> data) {
+    final rawSyncedAt = data['synced_at']?.toString();
+    final DateTime syncedAt;
+    if (rawSyncedAt != null && rawSyncedAt.isNotEmpty) {
+      final parsed = DateTime.tryParse(rawSyncedAt);
+      if (parsed == null) return null;
+      syncedAt = parsed.toUtc();
+    } else {
+      syncedAt = _clock();
+    }
+
+    if (item.kind == SyncKind.report) {
+      final serverReportId = data['server_report_id']?.toString().trim();
+      final clientReportId = data['report_id']?.toString().trim();
+      if (serverReportId == null || serverReportId.isEmpty) return null;
+      if (clientReportId != null && clientReportId != item.clientUuid) {
+        return null;
+      }
+      return SyncReceipt(
+        clientUuid: item.clientUuid,
+        serverId: serverReportId,
+        syncedAt: syncedAt,
+        photoRemoteUrl: data['photo_remote_url']?.toString(),
+        thumbnailUrl: data['thumbnail_url']?.toString(),
+        roadCondition: data['road_condition']?.toString(),
+      );
+    }
+
+    final serverFollowupId = data['server_followup_id']?.toString().trim();
+    final clientFollowupId = data['followup_id']?.toString().trim();
+    final serverReportId = data['server_report_id']?.toString().trim();
+    final expectedParent = item.payload['server_report_id']?.toString().trim();
+    if (serverFollowupId == null || serverFollowupId.isEmpty) return null;
+    if (clientFollowupId != null && clientFollowupId != item.clientUuid) {
+      return null;
+    }
+    if (serverReportId != null &&
+        expectedParent != null &&
+        serverReportId != expectedParent) {
+      return null;
+    }
+    return SyncReceipt(
+      clientUuid: item.clientUuid,
+      serverId: serverFollowupId,
+      syncedAt: syncedAt,
+      photoRemoteUrl: data['photo_remote_url']?.toString(),
+      thumbnailUrl: data['thumbnail_url']?.toString(),
+      roadCondition: data['road_condition']?.toString(),
+    );
   }
 
   @override

@@ -22,6 +22,8 @@ export 'data/services/secure_storage_service.dart';
 export 'presentation/auth_scope.dart';
 export 'presentation/controllers/auth_controller.dart';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
+
 import '../../core/contracts/ports.dart';
 import 'data/datasources/api_auth_remote_data_source.dart';
 import 'data/datasources/auth_local_data_source.dart';
@@ -127,12 +129,12 @@ class AuthModule {
       remoteDataSource = customRemoteDataSource;
     } else if (apiClient != null) {
       remoteDataSource = ApiAuthRemoteDataSource(apiClient: apiClient);
-    } else {
-      assert(
-        useMockRemote || apiClient == null,
-        'Gunakan ApiClient nyata untuk mode produksi',
-      );
+    } else if (useMockRemote && !kReleaseMode) {
       remoteDataSource = MockAuthRemoteDataSource();
+    } else {
+      throw StateError(
+        'ApiClient nyata wajib disuntikkan ke AuthModule.init pada jalur aplikasi.',
+      );
     }
 
     final repo =

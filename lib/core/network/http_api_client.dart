@@ -5,15 +5,17 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../contracts/contracts.dart';
+import 'api_config.dart';
 
 /// Implementasi tunggal [ApiClient] berbasis package `http`.
 class HttpApiClient implements ApiClient {
   HttpApiClient({
-    required this.baseUrl,
+    required String baseUrl,
     required this._sessionPort,
     http.Client? httpClient,
     this.timeout = const Duration(seconds: 15),
-  }) : _httpClient = httpClient ?? http.Client();
+  }) : baseUrl = ApiConfig.normalizeApiBaseUrl(baseUrl),
+       _httpClient = httpClient ?? http.Client();
 
   final String baseUrl;
   final SessionPort _sessionPort;
@@ -24,7 +26,13 @@ class HttpApiClient implements ApiClient {
     final normalizedBase = baseUrl.endsWith('/')
         ? baseUrl.substring(0, baseUrl.length - 1)
         : baseUrl;
-    final normalizedPath = path.startsWith('/') ? path : '/$path';
+    var normalizedPath = path.startsWith('/') ? path : '/$path';
+    if (normalizedBase.endsWith('/api/v1') &&
+        (normalizedPath == '/api/v1' ||
+            normalizedPath.startsWith('/api/v1/'))) {
+      normalizedPath = normalizedPath.substring('/api/v1'.length);
+      if (normalizedPath.isEmpty) normalizedPath = '/';
+    }
     final uri = Uri.parse('$normalizedBase$normalizedPath');
     return query == null || query.isEmpty
         ? uri
@@ -38,10 +46,15 @@ class HttpApiClient implements ApiClient {
     Map<String, String>? query,
     Object? body,
     bool auth = true,
+    String? accessTokenOverride,
   }) async {
     return _executeWithRefresh(
       auth: auth,
-      allowRefresh: auth && !path.endsWith('/auth/refresh'),
+      accessTokenOverride: accessTokenOverride,
+      allowRefresh:
+          auth &&
+          accessTokenOverride == null &&
+          !path.endsWith('/auth/refresh'),
       send: (token) async {
         final uri = _buildUri(path, query);
         final headers = <String, String>{
@@ -96,9 +109,12 @@ class HttpApiClient implements ApiClient {
   Future<ApiResponse> _executeWithRefresh({
     required bool auth,
     required bool allowRefresh,
+    String? accessTokenOverride,
     required Future<http.Response> Function(String? token) send,
   }) async {
-    final token = auth ? await _sessionPort.accessToken() : null;
+    final token = auth
+        ? accessTokenOverride ?? await _sessionPort.accessToken()
+        : null;
     var response = await _sendSafe(() => send(token));
 
     if (response.statusCode == 401 && allowRefresh) {
@@ -184,12 +200,15 @@ class HttpApiClient implements ApiClient {
         httpStatus: 401,
       );
     }
-    if (response.statusCode == 429 || response.statusCode >= 500) {
+    if (response.statusCode == 408 ||
+        response.statusCode == 429 ||
+        response.statusCode >= 500) {
       throw ApiFailure(
         code: code,
         message: message,
         kind: ApiFailureKind.transient,
         httpStatus: response.statusCode,
+        retryAfter: _parseRetryAfter(response.headers['retry-after']),
       );
     }
     throw ApiFailure(
@@ -198,5 +217,22 @@ class HttpApiClient implements ApiClient {
       kind: ApiFailureKind.permanent,
       httpStatus: response.statusCode,
     );
+  }
+
+  Duration? _parseRetryAfter(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final seconds = int.tryParse(trimmed);
+    if (seconds != null) {
+      return seconds > 0 ? Duration(seconds: seconds) : Duration.zero;
+    }
+    try {
+      final target = HttpDate.parse(trimmed).toUtc();
+      final diff = target.difference(DateTime.now().toUtc());
+      return diff.isNegative ? Duration.zero : diff;
+    } catch (_) {
+      return null;
+    }
   }
 }

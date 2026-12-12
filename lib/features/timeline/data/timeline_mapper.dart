@@ -1,3 +1,4 @@
+import '../../../core/network/api_config.dart';
 import '../../reports/domain/models/sync_status.dart';
 import '../domain/models/feed_post.dart';
 import '../domain/models/followup.dart';
@@ -51,26 +52,37 @@ FeedPost feedPostFromRow(Map<String, Object?> row) => FeedPost(
   cachedAt: _parseUtc(row['cached_at']),
 );
 
-FeedPost feedPostFromApiJson(Map<String, Object?> json, {DateTime? cachedAt}) =>
-    FeedPost(
-      serverReportId: json['server_report_id'] as String,
-      userId: json['user_id'] as String,
-      displayName: json['display_name'] as String,
-      category: json['category'] as String,
-      severity: json['severity'] as String,
-      description: json['description'] as String?,
-      regionName: json['region_name'] as String?,
-      latitude: (json['latitude'] as num).toDouble(),
-      longitude: (json['longitude'] as num).toDouble(),
-      photoUrl: (json['photo_url'] ?? json['photo_remote_url']) as String?,
-      thumbnailPath: json['thumbnail_path'] as String?,
-      roadCondition: RoadCondition.fromDatabaseOrDefault(
-        json['road_condition'] as String?,
-      ),
-      followupCount: (json['followup_count'] as num?)?.toInt() ?? 0,
-      createdAt: _parseUtc(json['created_at']),
-      cachedAt: (cachedAt ?? DateTime.now()).toUtc(),
-    );
+FeedPost feedPostFromApiJson(
+  Map<String, Object?> json, {
+  DateTime? cachedAt,
+  String? mediaBaseUrl,
+}) {
+  final rawPhotoUrl =
+      (json['photo_url'] ?? json['photo_remote_url']) as String?;
+  final resolvedPhotoUrl =
+      (mediaBaseUrl != null && mediaBaseUrl.trim().isNotEmpty)
+      ? ApiConfig.resolveMediaUrl(rawPhotoUrl, baseUrl: mediaBaseUrl)
+      : rawPhotoUrl;
+  return FeedPost(
+    serverReportId: json['server_report_id'] as String,
+    userId: json['user_id'] as String,
+    displayName: json['display_name'] as String,
+    category: json['category'] as String,
+    severity: json['severity'] as String,
+    description: json['description'] as String?,
+    regionName: json['region_name'] as String?,
+    latitude: (json['latitude'] as num).toDouble(),
+    longitude: (json['longitude'] as num).toDouble(),
+    photoUrl: resolvedPhotoUrl,
+    thumbnailPath: json['thumbnail_path'] as String?,
+    roadCondition: RoadCondition.fromDatabaseOrDefault(
+      json['road_condition'] as String?,
+    ),
+    followupCount: (json['followup_count'] as num?)?.toInt() ?? 0,
+    createdAt: _parseUtc(json['created_at']),
+    cachedAt: (cachedAt ?? DateTime.now()).toUtc(),
+  );
+}
 
 Map<String, Object?> followupContentToRow(FollowupContent content) => {
   'road_condition': content.roadCondition?.databaseValue,
@@ -142,11 +154,18 @@ Map<String, Object?> followupToUploadJson(Followup followup) {
 Followup followupFromApiJson(
   Map<String, Object?> json, {
   required DateTime cachedAt,
+  String? mediaBaseUrl,
 }) {
   final createdAt = _parseUtc(json['created_at']);
   final syncedAt = _parseOptionalUtc(json['synced_at']);
   final updatedAt =
       _parseOptionalUtc(json['updated_at']) ?? syncedAt ?? createdAt;
+  final rawRemoteUrl =
+      (json['photo_remote_url'] ?? json['photo_url']) as String?;
+  final resolvedRemoteUrl =
+      (mediaBaseUrl != null && mediaBaseUrl.trim().isNotEmpty)
+      ? ApiConfig.resolveMediaUrl(rawRemoteUrl, baseUrl: mediaBaseUrl)
+      : rawRemoteUrl;
   return Followup(
     followupId: json['followup_id'] as String,
     serverReportId: json['server_report_id'] as String,
@@ -160,7 +179,7 @@ Followup followupFromApiJson(
       note: json['note'] as String?,
       thumbnailPath: json['thumbnail_path'] as String?,
     ),
-    photoRemoteUrl: (json['photo_remote_url'] ?? json['photo_url']) as String?,
+    photoRemoteUrl: resolvedRemoteUrl,
     syncStatus: SyncStatus.terkirim,
     createdAt: createdAt,
     updatedAt: updatedAt,

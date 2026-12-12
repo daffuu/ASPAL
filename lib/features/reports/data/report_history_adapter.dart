@@ -1,4 +1,5 @@
 import '../../../core/contracts/contracts.dart';
+import '../../../core/network/api_config.dart';
 import '../domain/models/report.dart';
 import 'report_local_data_source.dart';
 
@@ -90,14 +91,10 @@ class ReportHistoryAdapter implements HistoryPort {
   }
 
   String? _resolveUrl(Object? raw) {
-    if (raw is! String || raw.isEmpty) return null;
+    if (raw is! String || raw.trim().isEmpty) return null;
     final base = mediaBaseUrl;
-    if (base == null || base.isEmpty) return raw;
-    final parsed = Uri.tryParse(raw);
-    if (parsed != null && parsed.hasScheme) return raw;
-    final baseUri = Uri.tryParse(base);
-    if (baseUri == null) return raw;
-    return baseUri.resolve(raw).toString();
+    if (base == null || base.trim().isEmpty) return raw;
+    return ApiConfig.resolveMediaUrl(raw, baseUrl: base);
   }
 
   Report? _fromServer(Map<String, dynamic> item, String userId) {

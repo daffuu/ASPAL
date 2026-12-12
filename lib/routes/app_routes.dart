@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../app_modules.dart';
 import '../features/auth/auth_module.dart';
+import '../features/timeline/domain/models/feed_post.dart';
+import '../features/timeline/presentation/public_report_detail_screen.dart';
 import '../models/report.dart';
 import '../screens/catatan_form_screen.dart';
 import '../screens/change_password_screen.dart';
@@ -12,14 +15,28 @@ import '../screens/not_found_screen.dart';
 import '../screens/register_screen.dart';
 import '../screens/splash_screen.dart';
 
+class PublicReportDetailArgs {
+  const PublicReportDetailArgs({
+    required this.serverReportId,
+    this.initialPost,
+  });
+
+  final String serverReportId;
+  final FeedPost? initialPost;
+}
+
 class AppRoutes {
   AppRoutes._();
+
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
 
   static const String splash = '/';
   static const String login = '/login';
   static const String register = '/register';
   static const String home = '/home';
   static const String detail = '/detail';
+  static const String publicReportDetail = '/public-report-detail';
   static const String catatanForm = '/catatan-form';
   static const String editProfile = '/edit-profile';
   static const String changePassword = '/change-password';
@@ -89,7 +106,32 @@ class AppRoutes {
             settings: settings,
           );
         }
+        if (args is String && args.trim().isNotEmpty) {
+          return _buildPublicDetailRoute(args.trim(), settings: settings);
+        }
+        if (args is PublicReportDetailArgs &&
+            args.serverReportId.trim().isNotEmpty) {
+          return _buildPublicDetailRoute(
+            args.serverReportId.trim(),
+            initialPost: args.initialPost,
+            settings: settings,
+          );
+        }
         return null; // data salah/kosong -> halaman 404
+      case publicReportDetail:
+        final args = settings.arguments;
+        if (args is String && args.trim().isNotEmpty) {
+          return _buildPublicDetailRoute(args.trim(), settings: settings);
+        }
+        if (args is PublicReportDetailArgs &&
+            args.serverReportId.trim().isNotEmpty) {
+          return _buildPublicDetailRoute(
+            args.serverReportId.trim(),
+            initialPost: args.initialPost,
+            settings: settings,
+          );
+        }
+        return null;
       case catatanForm:
         return MaterialPageRoute<String>(
           builder: (_) => const CatatanFormScreen(),
@@ -98,6 +140,29 @@ class AppRoutes {
       default:
         return null; // route tidak terdaftar -> halaman 404
     }
+  }
+
+  static Route<dynamic> _buildPublicDetailRoute(
+    String serverReportId, {
+    FeedPost? initialPost,
+    required RouteSettings settings,
+  }) {
+    final modules = AppModules.instance;
+    final token = AuthModule.controller.currentSession?.accessToken;
+    final authHeaders = token != null && token.isNotEmpty
+        ? {'Authorization': 'Bearer $token'}
+        : null;
+    return MaterialPageRoute<void>(
+      builder: (_) => PublicReportDetailScreen(
+        serverReportId: serverReportId,
+        timelineRepository: modules.timelineRepository,
+        followupRepository: modules.followupRepository,
+        currentUserId: AuthModule.controller.currentUser?.userId,
+        initialPost: initialPost,
+        authHeaders: authHeaders,
+      ),
+      settings: settings,
+    );
   }
 
   static Route<dynamic> onUnknownRoute(RouteSettings settings) {

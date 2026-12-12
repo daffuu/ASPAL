@@ -92,12 +92,14 @@ class ApiFailure implements Exception {
     required this.message,
     required this.kind,
     this.httpStatus,
+    this.retryAfter,
   });
 
   final String code;
   final String message;
   final ApiFailureKind kind;
   final int? httpStatus;
+  final Duration? retryAfter;
 
   bool get isTransient => kind == ApiFailureKind.transient;
   bool get isPermanent => kind == ApiFailureKind.permanent;

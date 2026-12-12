@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/network/api_config.dart';
 import '../domain/models/report.dart';
 import '../domain/models/sync_status.dart';
 
@@ -38,12 +39,14 @@ class ReportPhoto extends StatelessWidget {
     this.photoRemoteUrl,
     this.thumbnailUrl,
     this.headers,
+    this.mediaBaseUrl,
   });
   final ReportContent content;
   final bool small;
   final String? photoRemoteUrl;
   final String? thumbnailUrl;
   final Map<String, String>? headers;
+  final String? mediaBaseUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -65,11 +68,22 @@ class ReportPhoto extends StatelessWidget {
       );
     }
 
-    Widget networkImage(String? url, Widget fallback) {
-      if (url == null || url.trim().isEmpty) return fallback;
+    Widget networkImage(String? rawUrl, Widget fallback) {
+      if (rawUrl == null || rawUrl.trim().isEmpty) return fallback;
+      final base = mediaBaseUrl?.trim();
+      final url = (base != null && base.isNotEmpty)
+          ? ApiConfig.resolveMediaUrl(rawUrl, baseUrl: base)
+          : rawUrl.trim();
+      if (url == null || url.isEmpty) return fallback;
+      final safeHeaders =
+          (base != null &&
+              base.isNotEmpty &&
+              !ApiConfig.isSameOrigin(url, base))
+          ? null
+          : headers;
       return Image.network(
         url,
-        headers: headers,
+        headers: safeHeaders,
         fit: BoxFit.cover,
         cacheWidth: small ? 160 : 960,
         errorBuilder: (_, error, stack) => fallback,

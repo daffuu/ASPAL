@@ -176,7 +176,7 @@ class AuthRepositoryImpl implements AuthRepository {
 
       if (session != null) {
         try {
-          await _remote.logout(accessToken: session.accessToken);
+          await _revokeServerSession(session);
           isServerNotified = true;
         } catch (e) {
           // Gangguan jaringan saat logout ke server tidak boleh membatalkan
@@ -198,6 +198,28 @@ class AuthRepositoryImpl implements AuthRepository {
       );
     } finally {
       _isSigningOut = false;
+    }
+  }
+
+  /// Mencabut sesi di server dengan menyegarkan access token terlebih dahulu
+  /// bila sudah kedaluwarsa atau mendapat respons 401 saat logout.
+  Future<void> _revokeServerSession(AuthSession session) async {
+    final nowWithBuffer = _nowFn().add(const Duration(minutes: 1));
+    if (session.isAccessTokenExpired(now: nowWithBuffer)) {
+      final refreshed = await _remote.refreshToken(
+        refreshToken: session.refreshToken,
+      );
+      await _remote.logout(accessToken: refreshed.accessToken);
+      return;
+    }
+
+    try {
+      await _remote.logout(accessToken: session.accessToken);
+    } on InvalidTokenException {
+      final refreshed = await _remote.refreshToken(
+        refreshToken: session.refreshToken,
+      );
+      await _remote.logout(accessToken: refreshed.accessToken);
     }
   }
 

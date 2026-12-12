@@ -241,7 +241,11 @@ void main() {
       final followupPort = FakeAccountDataPort();
       followupPort.unsentByUser[TestFixtures.userAId] = 3;
 
-      AuthModule.init(customGateway: legacyGateway, syncPort: syncPort);
+      AuthModule.init(
+        customGateway: legacyGateway,
+        syncPort: syncPort,
+        useMockRemote: true,
+      );
       AuthModule.accountDataPort.registerPort(followupPort);
 
       expect(

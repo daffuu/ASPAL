@@ -1,7 +1,9 @@
 import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
+import '../../features/timeline/data/timeline_migration_v3.dart';
 import 'migrations/migration_v1.dart';
+import 'migrations/migration_v2.dart';
 
 typedef DatabaseMigration = Future<void> Function(Database db);
 
@@ -27,7 +29,11 @@ class AppDatabase {
   static const int allocatedVersionDaffaV3 = 3;
 
   // Append migrations in version order. sqflite wraps create/upgrade in a transaction.
-  static const List<DatabaseMigration> defaultMigrations = [migrateV1];
+  static const List<DatabaseMigration> defaultMigrations = [
+    migrateV1,
+    migrateV2,
+    migrateV3,
+  ];
 
   Future<Database> get database => _connection ??= _open();
 

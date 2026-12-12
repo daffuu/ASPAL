@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:aspal/core/database/app_database.dart';
+import 'package:aspal/core/database/migrations/migration_v1.dart';
 import 'package:aspal/features/auth/domain/repositories/token_provider.dart';
 import 'package:aspal/features/reports/data/report_mapper.dart';
 import 'package:aspal/features/reports/domain/models/report.dart';
@@ -39,8 +40,14 @@ void main() {
   test(
     'migration v1 creates both tables and the account/status indexes',
     () async {
-      final db = await store.database;
-      expect(await store.database, same(db));
+      final v1Store = AppDatabase(
+        factory: databaseFactoryFfi,
+        filePath: path.join(directory.path, 'aspal_v1.db'),
+        migrations: [migrateV1],
+      );
+      addTearDown(v1Store.close);
+      final db = await v1Store.database;
+      expect(await v1Store.database, same(db));
       expect(await db.getVersion(), 1);
       final schema = await db.query('sqlite_master', columns: ['name']);
       expect(

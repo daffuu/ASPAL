@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../../core/contracts/contracts.dart';
+import '../../../core/network/api_config.dart';
 import '../../../theme/app_theme.dart';
 import '../../../widgets/severity.dart';
 import '../../reports/presentation/report_presentation.dart';
@@ -156,6 +157,7 @@ class TimelinePhoto extends StatelessWidget {
     this.thumbnailPath,
     this.remoteUrl,
     this.authHeaders,
+    this.mediaBaseUrl,
     this.width,
     this.height = 180,
     this.borderRadius = 12,
@@ -166,6 +168,7 @@ class TimelinePhoto extends StatelessWidget {
   final String? thumbnailPath;
   final String? remoteUrl;
   final Map<String, String>? authHeaders;
+  final String? mediaBaseUrl;
   final double? width;
   final double height;
   final double borderRadius;
@@ -196,12 +199,23 @@ class TimelinePhoto extends StatelessWidget {
     );
 
     Widget networkFallback(Widget fallback) {
-      final url = remoteUrl?.trim();
+      final raw = remoteUrl?.trim();
+      if (raw == null || raw.isEmpty) return fallback;
+      final base = mediaBaseUrl?.trim();
+      final url = (base != null && base.isNotEmpty)
+          ? ApiConfig.resolveMediaUrl(raw, baseUrl: base)
+          : raw;
       if (url == null || url.isEmpty) return fallback;
+      final safeHeaders =
+          (base != null &&
+              base.isNotEmpty &&
+              !ApiConfig.isSameOrigin(url, base))
+          ? null
+          : authHeaders;
       return Image.network(
         url,
         fit: BoxFit.cover,
-        headers: authHeaders,
+        headers: safeHeaders,
         errorBuilder: (_, error, stack) => fallback,
         loadingBuilder: (_, child, progress) =>
             progress == null ? child : Container(color: AppColors.surfaceDim),

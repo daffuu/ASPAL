@@ -34,6 +34,7 @@ abstract interface class ApiClient {
     Map<String, String>? query,
     Object? body,
     bool auth = true,
+    String? accessTokenOverride,
   });
 
   Future<ApiResponse> upload(

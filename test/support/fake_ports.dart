@@ -84,6 +84,7 @@ class FakeApiClient implements ApiClient {
     Map<String, String>? query,
     Object? body,
     bool auth = true,
+    String? accessTokenOverride,
   }) async {
     calls.add('$method $path');
     if (nextError != null) {

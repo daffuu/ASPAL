@@ -10,31 +10,81 @@ class ServerConnectivityService implements ConnectivityPort {
   ServerConnectivityService({
     required this._apiClient,
     Connectivity? connectivity,
-  }) : _connectivity = connectivity ?? Connectivity();
+    this.recheckInterval = const Duration(seconds: 30),
+    Duration? offlineRecheckInterval,
+  }) : _connectivity = connectivity ?? Connectivity(),
+       _offlineRecheckInterval =
+           offlineRecheckInterval ??
+           (recheckInterval < const Duration(seconds: 5)
+               ? recheckInterval
+               : const Duration(seconds: 5));
 
   final ApiClient _apiClient;
   final Connectivity _connectivity;
+  final Duration recheckInterval;
+  final Duration _offlineRecheckInterval;
+  Timer? _timer;
+  StreamSubscription<List<ConnectivityResult>>? _networkSubscription;
+  Future<bool>? _pending;
+  bool? _lastPublished;
+  bool _listening = false;
+  late final _changes = StreamController<bool>.broadcast(
+    onListen: _start,
+    onCancel: _stop,
+  );
 
-  @override
-  Future<bool> isServerReachable() async {
-    try {
-      final results = await _connectivity.checkConnectivity();
-      if (results.every((r) => r == ConnectivityResult.none)) {
-        return false;
-      }
-      final resp = await _apiClient.request('GET', '/health', auth: false);
-      return resp.statusCode >= 200 && resp.statusCode < 300;
-    } catch (_) {
-      return false;
-    }
+  void _start() {
+    _listening = true;
+    _networkSubscription = _connectivity.onConnectivityChanged.listen(
+      (_) => unawaited(isServerReachable()),
+      onError: (Object _) => unawaited(isServerReachable()),
+    );
+    unawaited(isServerReachable());
+  }
+
+  void _stop() {
+    _listening = false;
+    _timer?.cancel();
+    _timer = null;
+    unawaited(_networkSubscription?.cancel());
+    _networkSubscription = null;
+    _lastPublished = null;
+  }
+
+  void _scheduleNextProbe() {
+    if (!_listening) return;
+    _timer?.cancel();
+    final delay = _lastPublished == true
+        ? recheckInterval
+        : _offlineRecheckInterval;
+    _timer = Timer(delay, () => unawaited(isServerReachable()));
   }
 
   @override
-  Stream<bool> get reachabilityChanges =>
-      _connectivity.onConnectivityChanged.asyncMap((results) async {
-        if (results.every((r) => r == ConnectivityResult.none)) {
-          return false;
-        }
-        return isServerReachable();
-      }).distinct();
+  Future<bool> isServerReachable() => _pending ??= _probe().whenComplete(() {
+    _pending = null;
+    _scheduleNextProbe();
+  });
+
+  Future<bool> _probe() async {
+    bool reachable;
+    try {
+      final networks = await _connectivity.checkConnectivity();
+      reachable = false;
+      if (networks.any((network) => network != ConnectivityResult.none)) {
+        final resp = await _apiClient.request('GET', '/health', auth: false);
+        reachable = resp.statusCode >= 200 && resp.statusCode < 300;
+      }
+    } catch (_) {
+      reachable = false;
+    }
+    if (_changes.hasListener && reachable != _lastPublished) {
+      _lastPublished = reachable;
+      _changes.add(reachable);
+    }
+    return reachable;
+  }
+
+  @override
+  Stream<bool> get reachabilityChanges => _changes.stream;
 }

@@ -68,8 +68,8 @@ class ReportQueueAdapter implements QueueAdapter {
     int sessionGeneration,
   ) async {
     if (lease <= Duration.zero) throw ArgumentError.value(lease, 'lease');
+    if (!await _active(userId, sessionGeneration)) return null;
     return (await store.database).transaction((tx) async {
-      if (!await _active(userId, sessionGeneration)) return null;
       final candidates = await _due(tx, userId, now);
       if (candidates.isEmpty) return null;
       final id = candidates.single.clientUuid;
