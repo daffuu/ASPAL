@@ -37,6 +37,7 @@ class Report {
   final String? serverReportId;
   final String? roadCondition;
   final String? photoRemoteUrl;
+  final String? thumbnailUrl;
   final DateTime? syncedAt;
   final DateTime? lastAttemptAt;
   final DateTime? nextRetryAt;
@@ -53,6 +54,7 @@ class Report {
     this.serverReportId,
     this.roadCondition,
     this.photoRemoteUrl,
+    this.thumbnailUrl,
     this.syncedAt,
     this.lastAttemptAt,
     this.nextRetryAt,

@@ -1,6 +1,21 @@
 import '../models/report.dart';
 import '../models/sync_status.dart';
 
+abstract interface class ReportSending {
+  Stream<Object?> get queueChanges;
+  Future<String> activeAccount();
+  Future<int> sendReports(
+    String account,
+    Set<String> selectedFailed, {
+    required bool includeDrafts,
+  });
+}
+
+abstract interface class ReportRestoring {
+  Future<String?> restoreHistoryPage({String? cursor});
+  Future<Map<String, String>?> activeAuthHeaders();
+}
+
 /// All operations use the active account from Auth.
 abstract interface class ReportRepository {
   Future<Report> createReport([ReportContent content = const ReportContent()]);
