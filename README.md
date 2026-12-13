@@ -63,7 +63,43 @@ docker compose ps
 Invoke-RestMethod http://localhost:8000/health
 ```
 
-Untuk instalasi yang sudah memiliki `.env`, cocokkan nama variabel dengan `.env.example` dan gunakan password volume MySQL yang sudah ada. API menunggu MySQL, menerapkan Alembic, lalu mendengarkan pada loopback port 8000. MySQL hanya tersedia di jaringan Compose. Volume MySQL dan media bertahan setelah `docker compose down`. Service `media_cleanup` memeriksa file berusia minimal 24 jam terhadap database setiap hari.
+Untuk instalasi yang sudah memiliki `.env`, cocokkan nama variabel dengan `.env.example` dan gunakan password volume MySQL yang sudah ada. API menunggu MySQL, menerapkan Alembic (`0004_device_notifications`), lalu mendengarkan pada loopback port 8000. MySQL hanya tersedia di jaringan Compose. Volume MySQL dan media bertahan setelah `docker compose down`. Service `media_cleanup` memeriksa file berusia minimal 24 jam terhadap database setiap hari, dan service `notification_worker` memproses antrean `notification_outbox` untuk mengirim FCM otomatis.
+
+### Konfigurasi Environment & Firebase Admin SDK (FCM Otomatis)
+
+Backend tetap dapat berjalan normal dengan `ASPAL_FCM_ENABLED=false` (default pada `.env.example`) tanpa kredensial Firebase. Untuk mengaktifkan pengiriman push notification otomatis:
+
+1. Buka Firebase Console untuk project `notifikasi-2411522037` → **Project Settings** → **Service accounts** → **Generate new private key**.
+2. Simpan file JSON yang diunduh sebagai `backend/secrets/firebase-service-account.json` (folder `backend/secrets/` sudah diabaikan oleh `.gitignore` dan `.dockerignore` agar kunci privat tidak masuk repository maupun Docker image).
+3. Atur variabel berikut pada `backend/.env`:
+   ```env
+   ASPAL_FCM_ENABLED=true
+   ASPAL_FIREBASE_PROJECT_ID=notifikasi-2411522037
+   ASPAL_FIREBASE_CREDENTIALS_PATH=/run/secrets/firebase-service-account.json
+   ASPAL_FCM_WORKER_POLL_INTERVAL_SECONDS=2.0
+   ```
+4. Mulai ulang Compose agar container `api` dan `notification_worker` membaca konfigurasi baru:
+   ```powershell
+   Set-Location backend
+   docker compose up -d --build
+   docker compose logs -f notification_worker
+   ```
+
+### Panduan Pengujian End-to-End Dua Akun & Dua HP Android
+
+1. Jalankan backend Docker (`mysql`, `api`, `media_cleanup`, `notification_worker`) dan pastikan `Invoke-RestMethod http://localhost:8000/health` mengembalikan `status: ok`.
+2. Hubungkan HP A dan HP B via USB (atau jalankan masing-masing dengan `adb -s <SERIAL> reverse tcp:8000 tcp:8000`).
+3. Build dan pasang aplikasi debug yang mengarah ke API lokal:
+   ```powershell
+   flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:8000/api/v1
+   adb -s <SERIAL_HP_A> install -r build\app\outputs\flutter-apk\app-debug.apk
+   adb -s <SERIAL_HP_B> install -r build\app\outputs\flutter-apk\app-debug.apk
+   ```
+4. Login di **HP A** dengan Akun A dan di **HP B** dengan Akun B (pastikan izin notifikasi Android 13+ diizinkan).
+5. Di **HP A**, buat dan kirim satu laporan kerusakan jalan hingga berstatus `TERKIRIM`.
+6. Di **HP B**, buka Timeline, pilih laporan dari Akun A, lalu kirim tindak lanjut baru (mis. kondisi `SEDANG_DIPERBAIKI`).
+7. Verifikasi **HP A** menerima notifikasi otomatis berjudul **Tindak Lanjut Baru** pada kondisi *foreground*, *background*, maupun *terminated* tanpa mengirim manual dari Firebase Console, dan mengetuk notifikasi langsung membuka detail laporan terkait.
+8. Uji kondisi *offline* (buat tindak lanjut saat offline pada HP B → notifikasi baru terkirim setelah HP B kembali online dan sinkronisasi selesai), pastikan notifikasi lokal sinkronisasi FR-16 tetap muncul, dan periksa tidak ada notifikasi ganda ketika polling FR-28 berjalan.
 
 ### Kontrak untuk Flutter
 

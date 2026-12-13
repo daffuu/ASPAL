@@ -28,7 +28,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuthTokensResponse'
         '422':
-          description: Unprocessable Content
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -59,7 +59,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuthTokensResponse'
         '422':
-          description: Unprocessable Content
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -90,7 +90,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuthTokensResponse'
         '422':
-          description: Unprocessable Content
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -115,7 +115,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/StatusMessageResponse'
         '422':
-          description: Unprocessable Content
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -142,7 +142,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/UserProfileResponse'
         '422':
-          description: Unprocessable Content
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -174,7 +174,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/UserProfileResponse'
         '422':
-          description: Unprocessable Content
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -207,7 +207,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/StatusMessageResponse'
         '422':
-          description: Unprocessable Content
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -220,6 +220,75 @@ paths:
                 $ref: '#/components/schemas/ApiErrorResponse'
       security:
       - HTTPBearer: []
+  /api/v1/me/devices:
+    put:
+      tags:
+      - notifications
+      - devices
+      summary: Upsert My Device
+      operationId: upsert_my_device_api_v1_me_devices_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRegistrationRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceRegistrationResponse'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        default:
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+      security:
+      - HTTPBearer: []
+  /api/v1/me/devices/{device_id}:
+    delete:
+      tags:
+      - notifications
+      - devices
+      summary: Delete My Device
+      operationId: delete_my_device_api_v1_me_devices__device_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: device_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Device Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceDeactivationResponse'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Unprocessable Entity
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+          description: Default Response
   /api/v1/reports:
     post:
       tags:
@@ -246,7 +315,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
-          description: Unprocessable Content
+          description: Unprocessable Entity
         default:
           content:
             application/json:
@@ -315,7 +384,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
-          description: Unprocessable Content
+          description: Unprocessable Entity
         default:
           content:
             application/json:
@@ -360,7 +429,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
-          description: Unprocessable Content
+          description: Unprocessable Entity
         default:
           content:
             application/json:
@@ -393,7 +462,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
-          description: Unprocessable Content
+          description: Unprocessable Entity
         default:
           content:
             application/json:
@@ -428,7 +497,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
-          description: Unprocessable Content
+          description: Unprocessable Entity
         default:
           content:
             application/json:
@@ -480,7 +549,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
-          description: Unprocessable Content
+          description: Unprocessable Entity
         default:
           content:
             application/json:
@@ -520,7 +589,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
-          description: Unprocessable Content
+          description: Unprocessable Entity
         default:
           content:
             application/json:
@@ -554,7 +623,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
-          description: Unprocessable Content
+          description: Unprocessable Entity
         default:
           content:
             application/json:
@@ -595,7 +664,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
-          description: Unprocessable Content
+          description: Unprocessable Entity
         default:
           content:
             application/json:
@@ -641,7 +710,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
-          description: Unprocessable Content
+          description: Unprocessable Entity
         default:
           content:
             application/json:
@@ -687,7 +756,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
-          description: Unprocessable Content
+          description: Unprocessable Entity
         default:
           content:
             application/json:
@@ -711,7 +780,7 @@ paths:
                 type: object
                 title: Response Health Api V1 Health Get
         '422':
-          description: Unprocessable Content
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -739,7 +808,7 @@ paths:
                 type: object
                 title: Response Health Health Get
         '422':
-          description: Unprocessable Content
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -1036,6 +1105,79 @@ components:
       - created_at
       - followups
       title: Detail
+    DeviceDeactivationResponse:
+      properties:
+        device_id:
+          type: string
+          title: Device Id
+        is_active:
+          type: boolean
+          title: Is Active
+      type: object
+      required:
+      - device_id
+      - is_active
+      title: DeviceDeactivationResponse
+    DeviceRegistrationRequest:
+      properties:
+        device_id:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Device Id
+        firebase_installation_id:
+          type: string
+          maxLength: 128
+          minLength: 1
+          title: Firebase Installation Id
+        platform:
+          type: string
+          enum:
+          - android
+          - ios
+          title: Platform
+          default: android
+      additionalProperties: false
+      type: object
+      required:
+      - device_id
+      - firebase_installation_id
+      title: DeviceRegistrationRequest
+    DeviceRegistrationResponse:
+      properties:
+        device_id:
+          type: string
+          title: Device Id
+        user_id:
+          type: string
+          title: User Id
+        firebase_installation_id:
+          type: string
+          title: Firebase Installation Id
+        platform:
+          type: string
+          title: Platform
+        is_active:
+          type: boolean
+          title: Is Active
+        last_seen_at:
+          type: string
+          format: date-time
+          title: Last Seen At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - device_id
+      - user_id
+      - firebase_installation_id
+      - platform
+      - is_active
+      - last_seen_at
+      - updated_at
+      title: DeviceRegistrationResponse
     Followup:
       properties:
         server_followup_id:
@@ -1807,3 +1949,4 @@ components:
     HTTPBearer:
       type: http
       scheme: bearer
+

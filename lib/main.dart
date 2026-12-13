@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'app_modules.dart';
 import 'features/auth/auth_module.dart';
-import 'features/timeline/timeline_module.dart';
+import 'routes/report_notification_router.dart';
 import 'routes/app_routes.dart';
 import 'theme/app_theme.dart';
 
@@ -17,7 +17,7 @@ Future<void> main() async {
   // Inisialisasi notifikasi lokal & izin Android 13+ (non-blocking).
   unawaited(
     AppModules.notifications
-        .initialize(onNotificationTap: _handleNotificationTap)
+        .initialize(onNotificationTap: notificationRouter.local)
         .then((_) => AppModules.notifications.ensurePermission()),
   );
 
@@ -31,6 +31,7 @@ Future<void> main() async {
     AppModules.followupUpdateScheduler.start();
   }
 
+  startFcm();
   runApp(AuthScope(controller: AuthModule.controller, child: const AspalApp()));
 }
 
@@ -43,31 +44,19 @@ Future<void> _initBackgroundWorker() async {
   }
 }
 
-void _handleNotificationTap(String? payload) {
-  if (payload == null || !payload.startsWith('report:')) return;
-  final serverReportId = payload.substring('report:'.length).trim();
-  if (serverReportId.isEmpty) return;
-  final nav = appNavigatorKey.currentState;
-  if (nav == null || !AuthModule.controller.isAuthenticated) return;
-
-  unawaited(() async {
-    final token = await AuthModule.sessionPort.accessToken();
-    final headers = token != null && token.isNotEmpty
-        ? {'Authorization': 'Bearer $token'}
-        : null;
-    nav.push(
-      MaterialPageRoute<void>(
-        builder: (_) => PublicReportDetailScreen(
-          serverReportId: serverReportId,
-          timelineRepository: AppModules.timeline.timelineRepository,
-          followupRepository: AppModules.timeline.followupRepository,
-          currentUserId: AuthModule.controller.currentUser?.userId,
-          authHeaders: headers,
-        ),
-      ),
-    );
-  }());
-}
+final notificationRouter = ReportNotificationRouter(
+  dedupStore: AppModules.supportsMobileLocalStorage
+      ? AppModules.notificationDedup
+      : null,
+  currentUserIdProvider: () => AuthModule.controller.currentUser?.userId,
+  isAuthenticatedProvider: () => AuthModule.controller.isAuthenticated,
+);
+void startFcm() => unawaited(
+  AppModules.fcm.start(
+    foreground: notificationRouter.foreground,
+    opened: notificationRouter.opened,
+  ),
+);
 
 class AspalApp extends StatefulWidget {
   const AspalApp({super.key});
@@ -78,6 +67,7 @@ class AspalApp extends StatefulWidget {
 
 class _AspalAppState extends State<AspalApp> with WidgetsBindingObserver {
   bool _wasAuthenticated = false;
+  String? _previousUser;
   bool _reauthNavigated = false;
 
   @override
@@ -85,6 +75,7 @@ class _AspalAppState extends State<AspalApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _wasAuthenticated = AuthModule.controller.isAuthenticated;
+    _previousUser = AuthModule.controller.currentUser?.userId;
     AuthModule.controller.addListener(_onAuthChanged);
   }
 
@@ -97,6 +88,12 @@ class _AspalAppState extends State<AspalApp> with WidgetsBindingObserver {
 
   void _onAuthChanged() {
     final controller = AuthModule.controller;
+    final user = controller.currentUser?.userId;
+    if (_previousUser != null &&
+        (user != _previousUser || !controller.isAuthenticated)) {
+      notificationRouter.sessionEnded();
+    }
+    _previousUser = user;
     if (controller.requiresReauth && !_reauthNavigated) {
       _reauthNavigated = true;
       _wasAuthenticated = false;
@@ -130,6 +127,7 @@ class _AspalAppState extends State<AspalApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) startFcm();
     if (state == AppLifecycleState.resumed &&
         AuthModule.controller.isAuthenticated) {
       AppModules.syncOrchestrator.scheduleTrigger();
@@ -143,6 +141,8 @@ class _AspalAppState extends State<AspalApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: appNavigatorKey,
+      scaffoldMessengerKey: notificationRouter.messenger,
+      navigatorObservers: [notificationRouter],
       title: 'ASPAL',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,

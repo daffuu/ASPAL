@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../app_modules.dart';
 
 import '../core/contracts/contracts.dart';
 import '../features/auth/auth_module.dart';
@@ -147,7 +150,9 @@ class _SettingsTabState extends State<SettingsTab> {
     if (service == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Notifikasi lokal berjalan untuk sync dan tindak lanjut.'),
+          content: Text(
+            'Notifikasi lokal berjalan untuk sync dan tindak lanjut.',
+          ),
         ),
       );
       return;
@@ -397,6 +402,30 @@ class _SettingsTabState extends State<SettingsTab> {
                     const Divider(height: 1, color: AppColors.border),
 
                     // Item Pengaturan Tambahan (aktif dengan info & aksi nyata)
+                    ValueListenableBuilder<String?>(
+                      valueListenable: AppModules.fcm.installationId,
+                      builder: (_, id, _) => _SettingsItem(
+                        icon: Icons.phonelink_outlined,
+                        label: 'Firebase Installation ID',
+                        sub: id ?? 'Belum terdaftar',
+                        actionIcon: id == null ? null : Icons.copy_outlined,
+                        onTap: id == null
+                            ? null
+                            : () async {
+                                await Clipboard.setData(
+                                  ClipboardData(text: id),
+                                );
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Installation ID disalin'),
+                                    ),
+                                  );
+                                }
+                              },
+                      ),
+                    ),
+                    const Divider(height: 1, color: AppColors.border),
                     _SettingsItem(
                       icon: Icons.cloud_off_outlined,
                       label: 'Mode Offline',
@@ -478,12 +507,14 @@ class _SettingsItem extends StatelessWidget {
     required this.label,
     required this.sub,
     required this.onTap,
+    this.actionIcon = Icons.chevron_right,
   });
 
   final IconData icon;
   final String label;
   final String sub;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+  final IconData? actionIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -518,11 +549,8 @@ class _SettingsItem extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(
-              Icons.chevron_right,
-              size: 18,
-              color: AppColors.textMuted,
-            ),
+            if (actionIcon != null)
+              Icon(actionIcon, size: 18, color: AppColors.textMuted),
           ],
         ),
       ),

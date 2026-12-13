@@ -107,7 +107,9 @@ FR-26: Sistem harus memperlakukan tindak lanjut dengan siklus status dan mekanis
 
 FR-27: Pengguna harus bisa mengedit atau menghapus tindak lanjut miliknya yang berstatus Draft atau Gagal Terkirim.
 
-FR-28: Sistem harus memeriksa pembaruan tindak lanjut atas laporan milik akun pengguna (saat aplikasi dibuka dan secara periodik di latar belakang) dan menampilkan notifikasi lokal bila ada tindak lanjut baru dari pengguna lain.
+FR-28: Sistem harus mengirimkan pemberitahuan tindak lanjut baru dari pengguna lain secara otomatis melalui Firebase Cloud Messaging (FCM) ke perangkat aktif pemilik laporan, dengan polling berkala (`GET /api/v1/me/followup-updates`) saat aplikasi dibuka maupun di latar belakang sebagai fallback serta deduplikasi persisten per akun.
+
+FR-29: Sistem harus mendaftarkan identitas instalasi perangkat (`device_id` dan Firebase Installation ID / FID) ke server saat login, pemulihan sesi, perubahan FID, atau saat koneksi kembali tersedia, serta menonaktifkannya saat logout, pergantian akun, atau pencabutan sesi.
 
 Supporting / Technical Requirements (tidak dihitung sebagai FR)
 
@@ -176,7 +178,7 @@ Alternatif – beranda: Buka Beranda → Lihat Timeline Laporan (online: data te
 
 Alternatif – tindak lanjut: Buka Beranda → Pilih Laporan → Tap "Tambah Tindak Lanjut" → Pilih Kondisi Jalan, Isi Catatan, dan Tambah Foto (opsional) → Simpan ke Draft → Tap "Kirim" (Menunggu Sinyal) → Diunggah Otomatis Saat Ada Sinyal → Tindak Lanjut Muncul di Detail Laporan.
 
-Alternatif – notifikasi tindak lanjut: Pengguna Lain Menambahkan Tindak Lanjut pada Laporan Anda → Aplikasi Memeriksa Pembaruan (saat dibuka atau periodik) → Notifikasi Lokal → Pengguna Membuka Detail Laporan.
+Alternatif – notifikasi tindak lanjut: Pengguna Lain Menambahkan Tindak Lanjut pada Laporan Anda → Server Mencatat `followup_events` & `notification_outbox` → Worker Mengirim FCM Otomatis ke Perangkat Aktif Pemilik Laporan (dengan Polling WorkManager/Foreground sebagai Fallback) → Deduplikasi Persisten per Akun → Pengguna Membuka Detail Laporan.
 
 ## 2.5 Data Requirements
 
@@ -193,6 +195,9 @@ Entitas Data
 | sync_attempts (Sync Log) | attempt_id; entity_type (laporan/tindak lanjut); entity_id; attempt_no; attempted_at; trigger (otomatis/manual); result; http_status; error_code (misalnya NO_NETWORK, SERVER_ERROR, AUTH_EXPIRED); error_message | Mencatat setiap percobaan pengiriman laporan maupun tindak lanjut sebagai jejak audit dan sumber pesan penyebab gagal (FR-13 s.d. FR-15, FR-26). |
 | feed_posts (Cache Timeline) | server_report_id; user_id; display_name (nama tampil pelapor); category; severity; description; region_name; latitude; longitude; photo_url; thumbnail_path; road_condition; followup_count; created_at; cached_at | Cache laporan publik untuk beranda agar tetap dapat dibuka saat offline (FR-21 s.d. FR-24). |
 | app_state (Device Data) | device_id (UUID dibuat saat pertama dibuka, hanya untuk audit); last_sync_at; last_feed_sync_at; last_followup_check_at | Mencatat identitas perangkat serta waktu sinkronisasi, pembaruan timeline, dan pengecekan tindak lanjut terakhir (FR-16, FR-20, FR-22, FR-28). |
+| user_devices (Perangkat Aktif, sisi server) | device_id (PK); user_id (FK); session_id (FK); firebase_installation_id (unik); platform; is_active; created_at; updated_at; last_seen_at | Mengikat satu instalasi perangkat ke satu akun aktif untuk pengiriman FCM otomatis dan penonaktifan saat logout/pencabutan sesi (FR-28, FR-29). |
+| notification_outbox (Antrean Push, sisi server) | outbox_id (PK); event_id (FK); recipient_user_id; device_id (FK); firebase_installation_id; server_report_id; server_followup_id; road_condition; status; attempt_count; max_attempts; next_attempt_at; locked_by; locked_until; last_error; fcm_message_id; sent_at | Transactional outbox per perangkat untuk pengiriman FCM asinkron dengan retry terbatas, exponential backoff, dan lease antar worker (FR-28). |
+| notification_dedup & device_registration_state (SQLite v4) | user_id; dedup_key; server_followup_id; source; last_registered_user_id; last_registered_fid; pending_sync | Deduplikasi persisten notifikasi FCM + polling per akun serta status sinkronisasi registrasi FID perangkat (FR-28, FR-29). |
 | Referensi (konstanta aplikasi) | category (contoh: lubang, retak, amblas); severity (ringan, sedang, berat); road_condition (MASIH_RUSAK, SEDANG_DIPERBAIKI, SUDAH_DIPERBAIKI) | Menjaga konsistensi pilihan kategori, tingkat keparahan, dan kondisi jalan (FR-07, FR-24, FR-25). |
 
 Siklus Status Pengiriman (sync_status) – berlaku untuk laporan dan tindak lanjut
@@ -218,7 +223,7 @@ Kebutuhan Data per FR
 | FR-17 s.d. FR-19 | sync_status (diindeks untuk filter), created_at, thumbnail_path, photo_remote_url, latitude, longitude, category, description; reports dan followups dengan user_id = akun yang login (Riwayat Saya) |
 | FR-21 s.d. FR-24 | feed_posts (seluruh kolom), followups (user_id akun lain, untuk detail), last_feed_sync_at (penanda waktu pembaruan cache), road_condition (filter) |
 | FR-25 s.d. FR-27 | followups (followup_id, server_report_id, user_id, road_condition, note, photo_local_path, sync_status, created_at, updated_at, kolom retry), sync_attempts (entity_type = tindak lanjut) |
-| FR-28 | followups (server_followup_id, user_id, created_at), reports (server_report_id, user_id), last_followup_check_at |
+| FR-28, FR-29 | followups (server_followup_id, user_id, created_at), reports (server_report_id, user_id), last_followup_check_at, user_devices (device_id, firebase_installation_id, is_active), notification_outbox, notification_dedup |
 
 Aturan Data (Business Rules)
 
@@ -254,7 +259,7 @@ Batasan Teknis (Platform): Klien dikembangkan menggunakan bahasa Dart dan framew
 
 Batasan Teknis (Background Sync): Sinkronisasi latar belakang (laporan dan tindak lanjut) memakai WorkManager (paket workmanager pada Flutter) dengan constraint jaringan terhubung. Android membatasi tugas latar belakang: interval periodik minimum 15 menit, serta Doze/penghemat baterai (termasuk kebijakan beberapa pabrikan) dapat menunda eksekusi. Karena itu sinkronisasi memakai dua jalur: (1) saat aplikasi terbuka, dipicu segera oleh listener konektivitas; (2) saat aplikasi di background, dijalankan secara best-effort oleh WorkManager. Deteksi jaringan selalu diikuti pengecekan keterjangkauan server untuk menghindari kasus Wi-Fi tanpa internet. Tugas latar belakang mengakses token dari penyimpanan aman dan memperbaruinya secara otomatis; bila gagal diperbarui, sinkronisasi dijeda sampai pengguna login ulang.
 
-Batasan Teknis (Pembaruan Tindak Lanjut): Pemeriksaan tindak lanjut baru memakai mekanisme periodik yang sama (minimum 15 menit) dan saat aplikasi dibuka. Aplikasi tidak memakai push notification dari server (misalnya FCM), sehingga notifikasi tindak lanjut bersifat best-effort.
+Batasan Teknis (Pembaruan Tindak Lanjut & Push FCM): Notifikasi otomatis tindak lanjut memakai data-only FCM (`priority: high`) berbasis Firebase Installation ID (FID) melalui transactional outbox MySQL dan Firebase Admin SDK pada worker backend, dengan polling `FollowupUpdateChecker` (saat aplikasi dibuka dan WorkManager tiap 15 menit) sebagai fallback. Deduplikasi persisten per akun (`notification_dedup`) mencegah notifikasi ganda antara FCM dan polling serta menekan notifikasi setelah logout offline. Keterbatasan teknis: pada sebagian perangkat OEM dengan penghemat baterai agresif atau saat aplikasi dihentikan paksa (*force-stop*), handler data-only background dapat tertunda hingga polling fallback berjalan atau aplikasi dibuka; pesan manual dari Firebase Console yang membawa blok `notification` dirender langsung oleh Android OS sehingga hanya dideduplikasi apabila membawa `event_id`/`server_followup_id` dan diproses saat aplikasi aktif/dibuka.
 
 Batasan Teknis (Notifikasi): Notifikasi lokal pada Android 13 ke atas memerlukan izin runtime POST_NOTIFICATIONS.
 
@@ -312,7 +317,7 @@ Verifikasi email/OTP, lupa/reset password, login sosial (misalnya Google), auten
 
 Verifikasi/moderasi laporan dan tindak lanjut, dashboard admin, serta analitik lanjutan (misalnya clustering K-Means/DBSCAN) yang dilakukan di luar aplikasi mobile ini.
 
-Interaksi sosial (like, komentar, share, chat) dan push notification dari server.
+Interaksi sosial (like, komentar, share, chat) dan fitur admin/moderasi lanjutan.
 
 # 4. AI Prompt Context
 

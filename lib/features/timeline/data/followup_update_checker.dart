@@ -97,9 +97,10 @@ class FollowupUpdateChecker implements UpdateCheckPort {
               'event_id': eventId,
               'server_report_id': serverReportId,
               'server_followup_id': event['server_followup_id'],
+              'target_user_id': userId,
               'actor_user_id': actorId,
               'road_condition': conditionRaw,
-              'title': 'Tindak lanjut baru pada laporan Anda',
+              'title': 'Tindak Lanjut Baru',
               'body': conditionLabel == null
                   ? '$actorName menambahkan tindak lanjut baru.'
                   : '$actorName memperbarui kondisi jalan: $conditionLabel.',

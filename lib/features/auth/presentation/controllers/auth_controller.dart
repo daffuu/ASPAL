@@ -30,6 +30,7 @@ class AuthController extends ChangeNotifier {
     this.accountLocalDataGateway,
     this.accountDataPort,
     this.syncPort,
+    this.onBeforeRemoteLogout,
   }) {
     final repo = authRepository;
     if (repo is AuthRepositoryImpl) {
@@ -43,6 +44,8 @@ class AuthController extends ChangeNotifier {
   final AccountLocalDataGateway? accountLocalDataGateway;
   final AccountDataPort? accountDataPort;
   final SyncPort? syncPort;
+  final Future<void> Function(String userId, String? accessToken)?
+  onBeforeRemoteLogout;
 
   StreamSubscription<String>? _sessionExpiredSub;
 
@@ -323,12 +326,19 @@ class AuthController extends ChangeNotifier {
     }
 
     final userId = _currentUser?.userId ?? _currentSession?.userId;
+    final accessToken = _currentSession?.accessToken;
 
     final LogoutResult result;
     try {
       if (userId != null && userId.isNotEmpty) {
         // Wajib hentikan worker/sync SEBELUM menghapus data lokal akun
         await syncPort?.pauseAndDrain(userId);
+
+        try {
+          await onBeforeRemoteLogout?.call(userId, accessToken);
+        } catch (_) {
+          // Deaktivasi perangkat bersifat best-effort agar logout offline tetap berhasil.
+        }
 
         if (accountDataPort != null) {
           await accountDataPort!.clearAccount(userId);

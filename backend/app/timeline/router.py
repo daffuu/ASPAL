@@ -17,9 +17,11 @@ from app.models.tables import (
     FollowupEventTable,
     FollowupTable,
     MediaAssetTable,
+    NotificationOutboxTable,
     ReportTable,
     UserTable,
 )
+from app.modules.notifications.outbox_worker import enqueue_followup_notifications
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
 from PIL import Image, UnidentifiedImageError
@@ -511,15 +513,25 @@ def create_followup(
         _recalculate_road_condition(db, parent)
         # Catat event notifikasi hanya bila tindak lanjut berasal dari pengguna lain.
         if parent.user_id != user.user_id:
+            event_id = _next_event_id(now)
             db.add(
                 FollowupEventTable(
-                    event_id=_next_event_id(now),
+                    event_id=event_id,
                     report_owner_user_id=parent.user_id,
                     actor_user_id=user.user_id,
                     server_report_id=parent.server_report_id,
                     server_followup_id=followup.server_followup_id,
                     created_at=now,
                 )
+            )
+            enqueue_followup_notifications(
+                db,
+                event_id=event_id,
+                recipient_user_id=parent.user_id,
+                server_report_id=parent.server_report_id,
+                server_followup_id=followup.server_followup_id,
+                road_condition=followup.road_condition,
+                now=now,
             )
         db.flush()
         db.refresh(followup)
@@ -561,6 +573,7 @@ def delete_followup(
     keys_to_discard = [m.storage_key for m in media_rows]
     for m in media_rows:
         db.delete(m)
+    db.execute(delete(NotificationOutboxTable).where(NotificationOutboxTable.server_followup_id == server_followup_id))
     db.execute(delete(FollowupEventTable).where(FollowupEventTable.server_followup_id == server_followup_id))
     db.delete(followup)
     db.flush()

@@ -12,6 +12,13 @@ class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = _DEV_DEFAULT_DB_URL
     test_database_url: str = "sqlite+pysqlite:///:memory:"
+    fcm_enabled: bool = False
+    firebase_project_id: str = "notifikasi-2411522037"
+    firebase_credentials_path: Path | None = None
+    fcm_worker_poll_interval_seconds: float = 2.0
+    fcm_outbox_max_attempts: int = 5
+    fcm_outbox_base_backoff_seconds: int = 10
+    fcm_outbox_lease_seconds: int = 60
 
     model_config = SettingsConfigDict(env_prefix="ASPAL_", extra="ignore")
 

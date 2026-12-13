@@ -9,6 +9,7 @@ from app.modules.auth.schemas import ApiErrorResponse
 from app.core.errors import ApiAppException
 from app.modules.auth.router import build_auth_router
 from app.modules.auth.security import get_jwt_secret, utc_now
+from app.modules.notifications.router import build_notifications_router
 from app.reports.router import router as reports_router
 from app.timeline.router import router as timeline_router
 
@@ -35,6 +36,7 @@ def create_app(*, now_fn=utc_now) -> FastAPI:
     register_exception_handlers(app)
 
     app.include_router(build_auth_router(now_fn=now_fn), prefix="/api/v1")
+    app.include_router(build_notifications_router(now_fn=now_fn))
     app.include_router(reports_router)
     app.include_router(timeline_router)
 

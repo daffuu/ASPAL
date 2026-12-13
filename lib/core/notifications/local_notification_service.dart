@@ -28,6 +28,7 @@ class LocalNotificationService implements NotificationService {
   final String defaultAndroidIcon;
 
   bool _initialized = false;
+  bool _launchPayloadChecked = false;
   bool _permissionRequestedInMemory = false;
   Future<bool>? _initializing;
   NotificationTapCallback? _tapCallback;
@@ -40,16 +41,36 @@ class LocalNotificationService implements NotificationService {
     if (onNotificationTap != null) {
       _tapCallback = onNotificationTap;
     }
-    if (_initialized) return true;
+    if (_initialized) {
+      await _dispatchLaunchPayloadIfNeeded();
+      return true;
+    }
     final pending = _initializing;
     if (pending != null) return pending;
 
     final future = _initializeInternal();
     _initializing = future;
     try {
-      return await future;
+      final ok = await future;
+      if (ok) {
+        await _dispatchLaunchPayloadIfNeeded();
+      }
+      return ok;
     } finally {
       _initializing = null;
+    }
+  }
+
+  Future<void> _dispatchLaunchPayloadIfNeeded() async {
+    if (_launchPayloadChecked || _tapCallback == null) return;
+    _launchPayloadChecked = true;
+    try {
+      final payload = await _gateway.getLaunchNotificationPayload();
+      if (payload != null && payload.isNotEmpty) {
+        _tapCallback?.call(payload);
+      }
+    } catch (_) {
+      // Abaikan kegagalan membaca launch details agar inisialisasi tidak gagal.
     }
   }
 

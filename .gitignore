@@ -62,3 +62,7 @@ backend/.venv/
 .pytest_cache/
 backend/.env
 backend/private-media/
+backend/secrets/*
+!backend/secrets/.gitkeep
+*firebase-adminsdk*.json
+firebase-service-account*.json

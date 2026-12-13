@@ -25,6 +25,8 @@ abstract interface class LocalNotificationGateway {
   Future<void> cancel(int id);
 
   Future<void> cancelAll();
+
+  Future<String?> getLaunchNotificationPayload();
 }
 
 /// Implementasi gateway menggunakan `flutter_local_notifications`.
@@ -62,12 +64,15 @@ class FlutterLocalNotificationGateway implements LocalNotificationGateway {
           AndroidFlutterLocalNotificationsPlugin
         >();
     if (android == null) return;
+    final importance = id == NotificationChannels.followupUpdateId
+        ? Importance.high
+        : Importance.defaultImportance;
     await android.createNotificationChannel(
       AndroidNotificationChannel(
         id,
         name,
         description: description,
-        importance: Importance.defaultImportance,
+        importance: importance,
       ),
     );
   }
@@ -98,13 +103,14 @@ class FlutterLocalNotificationGateway implements LocalNotificationGateway {
 
   @override
   Future<void> showNotification(NotificationMessage message) async {
+    final isHigh = message.channelId == NotificationChannels.followupUpdateId;
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
         message.channelId,
         message.channelName,
         channelDescription: message.channelDescription,
-        importance: Importance.defaultImportance,
-        priority: Priority.defaultPriority,
+        importance: isHigh ? Importance.high : Importance.defaultImportance,
+        priority: isHigh ? Priority.high : Priority.defaultPriority,
       ),
     );
     await _plugin.show(
@@ -121,4 +127,13 @@ class FlutterLocalNotificationGateway implements LocalNotificationGateway {
 
   @override
   Future<void> cancelAll() => _plugin.cancelAll();
+
+  @override
+  Future<String?> getLaunchNotificationPayload() async {
+    final details = await _plugin.getNotificationAppLaunchDetails();
+    if (details == null || !details.didNotificationLaunchApp) {
+      return null;
+    }
+    return details.notificationResponse?.payload;
+  }
 }

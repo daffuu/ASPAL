@@ -6,8 +6,11 @@ import 'core/contracts/contracts.dart';
 import 'core/database/app_database.dart';
 import 'core/network/http_api_client.dart';
 import 'core/network/server_connectivity_service.dart';
+import 'core/notifications/device_registration_service.dart';
 import 'core/notifications/local_notification_port_adapter.dart';
 import 'core/notifications/local_notification_service.dart';
+import 'core/notifications/fcm_notification_service.dart';
+import 'core/notifications/notification_dedup_store.dart';
 import 'core/sync/background_sync_worker.dart';
 import 'core/sync/followup_update_scheduler.dart';
 import 'core/sync/sync_engine.dart';
@@ -57,7 +60,8 @@ class _DeferredSyncPort implements SyncPort {
   SyncPort? target;
 
   @override
-  Future<void> trigger(String userId) => target?.trigger(userId) ?? Future.value();
+  Future<void> trigger(String userId) =>
+      target?.trigger(userId) ?? Future.value();
 
   @override
   Future<void> retry(SyncKind kind, String clientUuid) =>
@@ -68,7 +72,8 @@ class _DeferredSyncPort implements SyncPort {
       target?.pauseAndDrain(userId) ?? Future.value();
 
   @override
-  Future<void> resume(String userId) => target?.resume(userId) ?? Future.value();
+  Future<void> resume(String userId) =>
+      target?.resume(userId) ?? Future.value();
 
   @override
   Stream<QueueState> get queueStateChanges =>
@@ -85,6 +90,9 @@ class AppModules {
   static AppDatabase _database = AppDatabase.instance;
 
   static late NotificationService notifications;
+  static final fcm = FcmNotificationService();
+  static late NotificationDedupStore notificationDedup;
+  static late DeviceRegistrationService deviceRegistration;
   static late NotificationPort notificationPort;
   static late HttpApiClient apiClient;
   static late ServerConnectivityService connectivity;
@@ -133,7 +141,12 @@ class AppModules {
         : AppDatabase.instance;
 
     notifications = LocalNotificationService();
-    notificationPort = LocalNotificationPortAdapter(notifications);
+    notificationDedup = NotificationDedupStore(() => _database.database);
+    notificationPort = LocalNotificationPortAdapter(
+      notifications,
+      dedupStore: supportsMobileLocalStorage ? notificationDedup : null,
+      userIdProvider: () => AuthModule.controller.currentUser?.userId,
+    );
 
     final deferredSession = _DeferredSessionPort();
     final deferredSync = _DeferredSyncPort();
@@ -144,11 +157,24 @@ class AppModules {
     );
     connectivity = ServerConnectivityService(apiClient: apiClient);
 
+    deviceRegistration = DeviceRegistrationService(
+      apiClient: apiClient,
+      sessionPort: deferredSession,
+      connectivityPort: connectivity,
+      deviceIdProvider: readDeviceId,
+      installationIdListenable: fcm.installationId,
+      openDatabase: () => _database.database,
+    );
+
     // Inisialisasi AuthModule dengan ApiClient nyata (kecuali ASPAL_USE_MOCK=true eksplisit).
     AuthModule.init(
       apiClient: _useMockMode ? null : apiClient,
       useMockRemote: _useMockMode,
       syncPort: deferredSync,
+      onBeforeRemoteLogout: _useMockMode
+          ? null
+          : (_, accessToken) =>
+                deviceRegistration.deactivateOnLogout(accessToken: accessToken),
     );
 
     reports = ReportsModule(
@@ -174,11 +200,14 @@ class AppModules {
       mediaBaseUrl: apiClient.originBaseUrl,
     );
 
-    // Daftarkan kedua AccountDataPort (Laporan + Tindak Lanjut/Timeline) tanpa duplikasi.
+    // Daftarkan kedua AccountDataPort (Laporan + Tindak Lanjut/Timeline + Dedup Notifikasi) tanpa duplikasi.
     if (supportsMobileLocalStorage) {
       AuthModule.accountDataPort.clearPorts();
       AuthModule.accountDataPort.registerPort(reports.gateway);
       AuthModule.accountDataPort.registerPort(timeline.accountDataAdapter);
+      AuthModule.accountDataPort.registerPort(
+        NotificationDedupAccountDataAdapter(notificationDedup),
+      );
     }
 
     syncEngine = SyncEngine(
@@ -204,6 +233,9 @@ class AppModules {
     );
 
     backgroundWorker = BackgroundSyncWorker();
+    if (!forBackground && !_useMockMode) {
+      deviceRegistration.start();
+    }
     _initialized = true;
   }
 

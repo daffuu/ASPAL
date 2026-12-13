@@ -75,6 +75,9 @@ class _StubNotificationGateway implements LocalNotificationGateway {
     if (throwOnCancel) throw StateError('cancelAll failed');
     cancelAllCount++;
   }
+
+  @override
+  Future<String?> getLaunchNotificationPayload() async => null;
 }
 
 void main() {

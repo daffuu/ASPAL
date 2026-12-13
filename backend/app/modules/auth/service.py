@@ -9,6 +9,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.tables import UserSessionTable, UserTable
+from app.modules.notifications.device_service import (
+    deactivate_devices_for_session,
+    deactivate_other_session_devices,
+)
 from app.modules.auth.schemas import (
     AuthTokensResponse,
     LoginRequest,
@@ -213,8 +217,13 @@ class AuthService:
             )
             .first()
         )
+        changed = False
         if session_row is not None and session_row.revoked_at is None:
             session_row.revoked_at = now
+            changed = True
+        if deactivate_devices_for_session(db, user_id=user_id, session_id=session_id, now=now) > 0:
+            changed = True
+        if changed:
             db.commit()
 
     def get_profile(self, db: Session, *, user_id: str) -> UserProfileResponse:
@@ -283,5 +292,11 @@ class AuthService:
                 UserSessionTable.revoked_at.is_(None),
             )
             .update({UserSessionTable.revoked_at: now}, synchronize_session=False)
+        )
+        deactivate_other_session_devices(
+            db,
+            user_id=user_id,
+            keep_session_id=current_session_id,
+            now=now,
         )
         db.commit()

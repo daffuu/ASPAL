@@ -89,6 +89,8 @@ class AuthModule {
     SyncPort? syncPort,
     ApiClient? apiClient,
     AuthRemoteDataSource? customRemoteDataSource,
+    Future<void> Function(String userId, String? accessToken)?
+    onBeforeRemoteLogout,
     bool useMockRemote = false,
   }) {
     if (customGateway != null) {
@@ -154,6 +156,7 @@ class AuthModule {
           accountLocalDataGateway: customGateway ?? gateway,
           accountDataPort: customAccountDataPort ?? accountDataPort,
           syncPort: syncPort,
+          onBeforeRemoteLogout: onBeforeRemoteLogout,
         );
   }
 
