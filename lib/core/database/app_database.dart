@@ -5,13 +5,16 @@ import '../../features/timeline/data/timeline_migration_v3.dart';
 import 'migrations/migration_v1.dart';
 import 'migrations/migration_v2.dart';
 import 'migrations/migration_v4.dart';
+import 'migrations/migration_v5.dart';
 
 typedef DatabaseMigration = Future<void> Function(Database db);
 
-/// Alokasi versi skema SQLite ASPAL (dibekukan pada P0):
+/// Alokasi versi skema SQLite ASPAL:
 /// - v1: Tabel `reports` dan `sync_attempts` (baseline)
 /// - v2: Tabel `app_state` & antrean laporan (alokasi Hasyfi - M2-B)
 /// - v3: Tabel `feed_posts` & `followups` (alokasi Daffa - M4-A)
+/// - v4: Kolom `photo_source` & `location_confirmed` pada `reports` (I3-D)
+/// - v5: Tabel `notification_dedup` & `device_registration_state` + rekonsiliasi I3-D (I3-F.5)
 class AppDatabase {
   AppDatabase({
     this.factory,
@@ -30,7 +33,8 @@ class AppDatabase {
   static const int schemaVersionV1 = 1;
   static const int allocatedVersionHasyfiV2 = 2;
   static const int allocatedVersionDaffaV3 = 3;
-  static const int allocatedVersionNotifV4 = 4;
+  static const int allocatedVersionLocationV4 = 4;
+  static const int allocatedVersionNotifV5 = 5;
 
   // Append migrations in version order. sqflite wraps create/upgrade in a transaction.
   static const List<DatabaseMigration> defaultMigrations = [
@@ -38,6 +42,7 @@ class AppDatabase {
     migrateV2,
     migrateV3,
     migrateV4,
+    migrateV5,
   ];
 
   Future<Database> get database => _connection ??= _open();

@@ -9,6 +9,8 @@ Map<String, Object?> contentToRow(ReportContent content) => {
   'longitude': content.longitude,
   'gps_accuracy': content.gpsAccuracy,
   'gps_source': content.gpsSource,
+  'photo_source': content.photoSource,
+  'location_confirmed': content.locationConfirmed ? 1 : 0,
   'photo_local_path': content.photoLocalPath,
   'thumbnail_path': content.thumbnailPath,
   'photo_size_bytes': content.photoSizeBytes,
@@ -35,6 +37,15 @@ Map<String, Object?> reportToRow(Report report) => {
 DateTime? _optionalDate(Object? value) =>
     value == null ? null : DateTime.parse(value as String).toUtc();
 
+double? _optionalDouble(Object? value) =>
+    value is num ? value.toDouble() : null;
+
+bool _parseBoolFlag(Object? value) => switch (value) {
+  int n => n != 0,
+  bool b => b,
+  _ => false,
+};
+
 Report reportFromRow(Map<String, Object?> row) => Report(
   reportId: row['report_id'] as String,
   userId: row['user_id'] as String,
@@ -54,10 +65,12 @@ Report reportFromRow(Map<String, Object?> row) => Report(
     category: row['category'] as String?,
     severity: row['severity'] as String?,
     description: row['description'] as String?,
-    latitude: row['latitude'] as double?,
-    longitude: row['longitude'] as double?,
-    gpsAccuracy: row['gps_accuracy'] as double?,
+    latitude: _optionalDouble(row['latitude']),
+    longitude: _optionalDouble(row['longitude']),
+    gpsAccuracy: _optionalDouble(row['gps_accuracy']),
     gpsSource: row['gps_source'] as String?,
+    photoSource: row['photo_source'] as String?,
+    locationConfirmed: _parseBoolFlag(row['location_confirmed']),
     photoLocalPath: row['photo_local_path'] as String?,
     thumbnailPath: row['thumbnail_path'] as String?,
     photoSizeBytes: row['photo_size_bytes'] as int?,

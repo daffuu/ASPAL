@@ -5,6 +5,7 @@ import 'package:aspal/core/contracts/contracts.dart';
 import 'package:aspal/core/database/app_database.dart';
 import 'package:aspal/core/database/migrations/migration_v1.dart';
 import 'package:aspal/core/database/migrations/migration_v2.dart';
+import 'package:aspal/core/database/migrations/migration_v4.dart';
 import 'package:aspal/core/notifications/device_registration_service.dart';
 import 'package:aspal/core/notifications/fake_notification_service.dart';
 import 'package:aspal/core/notifications/fcm_notification_service.dart';
@@ -114,8 +115,28 @@ void main() {
     }
   });
 
-  group('SQLite migration v4 & NotificationDedupStore', () {
-    test('upgrades from v3 to v4 preserving v3 data', () async {
+  group('SQLite migration v5 & NotificationDedupStore', () {
+    test('fresh install creates both I3-D location columns and I3-F.5 notification tables', () async {
+      final db = await appDb.database;
+      expect(await db.getVersion(), AppDatabase.allocatedVersionNotifV5);
+
+      final reportCols = (await db.rawQuery('PRAGMA table_info(reports)'))
+          .map((row) => row['name'])
+          .toSet();
+      expect(reportCols, containsAll(['photo_source', 'location_confirmed']));
+
+      final tables = (await db.query(
+        'sqlite_master',
+        columns: ['name'],
+        where: "type = 'table'",
+      )).map((row) => row['name']).toSet();
+      expect(
+        tables,
+        containsAll(['notification_dedup', 'device_registration_state']),
+      );
+    });
+
+    test('upgrades from v3 to v5 preserving v3 data', () async {
       await appDb.close();
       final dbFile = File(dbPath);
       if (await dbFile.exists()) {
@@ -131,16 +152,36 @@ void main() {
         'user_id': TestFixtures.userAId,
         'followup_update_cursor': 'ev-001',
       });
+      await rawV3.insert('reports', {
+        'report_id': 'rep-v3-queued',
+        'user_id': TestFixtures.userAId,
+        'category': 'Lubang',
+        'severity': 'Parah',
+        'latitude': -0.95,
+        'longitude': 100.35,
+        'gps_source': 'camera',
+        'sync_status': 'MENUNGGU_SINYAL',
+        'created_at': '2026-12-13T01:00:00Z',
+        'updated_at': '2026-12-13T01:00:00Z',
+      });
       await v3Db.close();
 
       final upgraded = await appDb.database;
-      expect(await upgraded.getVersion(), AppDatabase.allocatedVersionNotifV4);
+      expect(await upgraded.getVersion(), AppDatabase.allocatedVersionNotifV5);
       final accountRows = await upgraded.query(
         'account_state',
         where: 'user_id = ?',
         whereArgs: [TestFixtures.userAId],
       );
       expect(accountRows.single['followup_update_cursor'], 'ev-001');
+
+      final reportRow = (await upgraded.query(
+        'reports',
+        where: 'report_id = ?',
+        whereArgs: ['rep-v3-queued'],
+      )).single;
+      expect(reportRow['photo_source'], 'camera');
+      expect(reportRow['location_confirmed'], 1);
 
       final dedup = NotificationDedupStore(() => appDb.database);
       expect(
@@ -191,6 +232,162 @@ void main() {
         await dedup.isSeen(userId: TestFixtures.userBId, eventId: 'ev-100'),
         isTrue,
       );
+    });
+
+    test('upgrades from v4 (I3-D) to v5 without overwriting saved location confirmation', () async {
+      await appDb.close();
+      final dbFile = File(dbPath);
+      if (await dbFile.exists()) {
+        await dbFile.delete();
+      }
+      final v4LocationDb = AppDatabase(
+        factory: databaseFactoryFfi,
+        filePath: dbPath,
+        migrations: [migrateV1, migrateV2, migrateV3, migrateV4],
+      );
+      final rawV4 = await v4LocationDb.database;
+      await rawV4.insert('reports', {
+        'report_id': 'rep-i3d-draft',
+        'user_id': TestFixtures.userAId,
+        'category': 'Retak',
+        'severity': 'Sedang',
+        'latitude': -0.94,
+        'longitude': 100.36,
+        'gps_source': 'exif',
+        'photo_source': 'gallery',
+        'location_confirmed': 1,
+        'sync_status': 'DRAFT',
+        'created_at': '2026-12-13T02:00:00Z',
+        'updated_at': '2026-12-13T02:00:00Z',
+      });
+      await rawV4.insert('reports', {
+        'report_id': 'rep-i3d-explicit-unconfirmed',
+        'user_id': TestFixtures.userAId,
+        'category': 'Lubang',
+        'severity': 'Ringan',
+        'latitude': -0.94,
+        'longitude': 100.36,
+        'gps_source': 'camera',
+        'photo_source': 'camera',
+        'location_confirmed': 0,
+        'sync_status': 'TERKIRIM',
+        'created_at': '2026-12-13T02:05:00Z',
+        'updated_at': '2026-12-13T02:05:00Z',
+      });
+      await v4LocationDb.close();
+
+      final upgraded = await appDb.database;
+      expect(await upgraded.getVersion(), AppDatabase.allocatedVersionNotifV5);
+
+      final draft = (await upgraded.query(
+        'reports',
+        where: 'report_id = ?',
+        whereArgs: ['rep-i3d-draft'],
+      )).single;
+      expect(draft['photo_source'], 'gallery');
+      expect(draft['location_confirmed'], 1);
+
+      final explicitZero = (await upgraded.query(
+        'reports',
+        where: 'report_id = ?',
+        whereArgs: ['rep-i3d-explicit-unconfirmed'],
+      )).single;
+      expect(explicitZero['location_confirmed'], 0);
+    });
+
+    test('upgrades from v4 (legacy I3-F.5) to v5 reconciling missing I3-D columns and preserving dedup/device state', () async {
+      await appDb.close();
+      final dbFile = File(dbPath);
+      if (await dbFile.exists()) {
+        await dbFile.delete();
+      }
+
+      Future<void> legacyFcmV4(Database db) async {
+        await db.execute('''
+          CREATE TABLE notification_dedup (
+            user_id TEXT NOT NULL,
+            dedup_key TEXT NOT NULL,
+            server_followup_id TEXT,
+            source TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, dedup_key)
+          )
+        ''');
+        await db.execute(
+          'CREATE INDEX notification_dedup_user_followup ON notification_dedup(user_id, server_followup_id)',
+        );
+        await db.execute('''
+          CREATE TABLE device_registration_state (
+            id INTEGER PRIMARY KEY CHECK(id = 1),
+            last_registered_user_id TEXT,
+            last_registered_fid TEXT,
+            last_registered_at TEXT,
+            pending_sync INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
+      }
+
+      final v4FcmDb = AppDatabase(
+        factory: databaseFactoryFfi,
+        filePath: dbPath,
+        migrations: [migrateV1, migrateV2, migrateV3, legacyFcmV4],
+      );
+      final rawFcmV4 = await v4FcmDb.database;
+      await rawFcmV4.insert('notification_dedup', {
+        'user_id': TestFixtures.userAId,
+        'dedup_key': 'ev-existing',
+        'server_followup_id': 'fu-existing',
+        'source': 'fcm_background',
+        'created_at': '2026-12-13T03:00:00Z',
+      });
+      await rawFcmV4.insert('device_registration_state', {
+        'id': 1,
+        'last_registered_user_id': TestFixtures.userAId,
+        'last_registered_fid': 'fid-existing',
+        'last_registered_at': '2026-12-13T03:00:00Z',
+        'pending_sync': 0,
+      });
+      await rawFcmV4.insert('reports', {
+        'report_id': 'rep-fcm-legacy-sent',
+        'user_id': TestFixtures.userAId,
+        'category': 'Amblas',
+        'severity': 'Berat',
+        'latitude': -0.95,
+        'longitude': 100.35,
+        'gps_source': 'manual',
+        'sync_status': 'TERKIRIM',
+        'created_at': '2026-12-13T03:05:00Z',
+        'updated_at': '2026-12-13T03:05:00Z',
+      });
+      await v4FcmDb.close();
+
+      final upgraded = await appDb.database;
+      expect(await upgraded.getVersion(), AppDatabase.allocatedVersionNotifV5);
+
+      final reportCols = (await upgraded.rawQuery('PRAGMA table_info(reports)'))
+          .map((row) => row['name'])
+          .toSet();
+      expect(reportCols, containsAll(['photo_source', 'location_confirmed']));
+
+      final sentRow = (await upgraded.query(
+        'reports',
+        where: 'report_id = ?',
+        whereArgs: ['rep-fcm-legacy-sent'],
+      )).single;
+      expect(sentRow['photo_source'], 'gallery');
+      expect(sentRow['location_confirmed'], 1);
+
+      final dedup = NotificationDedupStore(() => appDb.database);
+      expect(
+        await dedup.isSeen(
+          userId: TestFixtures.userAId,
+          eventId: 'ev-existing',
+        ),
+        isTrue,
+      );
+
+      final devRows = await upgraded.query('device_registration_state');
+      expect(devRows.single['last_registered_fid'], 'fid-existing');
     });
   });
 

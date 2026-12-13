@@ -1,29 +1,49 @@
 import 'package:sqflite/sqflite.dart';
 
-/// SQLite migration v4 (I3-F.5):
-/// - `notification_dedup`: deduplikasi persisten per akun untuk FCM + polling FR-28.
-/// - `device_registration_state`: status sinkronisasi registrasi FID perangkat ke backend.
-Future<void> migrateV4(Database db) async {
-  await db.execute('''
-    CREATE TABLE notification_dedup (
-      user_id TEXT NOT NULL,
-      dedup_key TEXT NOT NULL,
-      server_followup_id TEXT,
-      source TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      PRIMARY KEY (user_id, dedup_key)
-    )
-  ''');
-  await db.execute(
-    'CREATE INDEX notification_dedup_user_followup ON notification_dedup(user_id, server_followup_id)',
-  );
-  await db.execute('''
-    CREATE TABLE device_registration_state (
-      id INTEGER PRIMARY KEY CHECK(id = 1),
-      last_registered_user_id TEXT,
-      last_registered_fid TEXT,
-      last_registered_at TEXT,
-      pending_sync INTEGER NOT NULL DEFAULT 0
-    )
-  ''');
+/// Menambahkan kolom lokasi I3-D (`photo_source`, `location_confirmed`) ke tabel
+/// `reports` secara idempoten dan melakukan backfill hanya untuk kolom yang baru
+/// ditambahkan tanpa menimpa nilai konfirmasi lokasi yang sudah tersimpan.
+Future<void> ensureReportLocationColumns(Database db) async {
+  final columns = (await db.rawQuery('PRAGMA table_info(reports)'))
+      .map((row) => row['name'] as String?)
+      .toSet();
+
+  final addedPhotoSource = !columns.contains('photo_source');
+  final addedLocationConfirmed = !columns.contains('location_confirmed');
+
+  if (addedPhotoSource) {
+    await db.execute('ALTER TABLE reports ADD COLUMN photo_source TEXT');
+    await db.execute('''
+      UPDATE reports
+      SET photo_source = CASE
+        WHEN gps_source = 'camera' THEN 'camera'
+        WHEN gps_source IN ('manual', 'exif', 'device_gps') THEN 'gallery'
+        ELSE photo_source
+      END
+      WHERE photo_source IS NULL
+    ''');
+  }
+
+  if (addedLocationConfirmed) {
+    await db.execute(
+      'ALTER TABLE reports ADD COLUMN location_confirmed INTEGER NOT NULL DEFAULT 0',
+    );
+    // Kompatibilitas antrean dan riwayat lama: item non-draft yang sudah pernah
+    // diajukan sebelum v4 dengan koordinat valid dianggap terkonfirmasi agar
+    // sinkronisasi/retry antrean lama tetap berjalan tanpa kehilangan data.
+    // Draft lama tetap `location_confirmed = 0` sampai dikonfirmasi pengguna.
+    await db.execute('''
+      UPDATE reports
+      SET location_confirmed = 1
+      WHERE sync_status IN ('MENUNGGU_SINYAL', 'MENGIRIM', 'GAGAL_TERKIRIM', 'TERKIRIM')
+        AND latitude IS NOT NULL
+        AND longitude IS NOT NULL
+        AND latitude >= -90 AND latitude <= 90
+        AND longitude >= -180 AND longitude <= 180
+    ''');
+  }
 }
+
+/// SQLite migration v4 (I3-D): menambahkan `photo_source` dan `location_confirmed`
+/// pada tabel `reports` secara non-destructive.
+Future<void> migrateV4(Database db) => ensureReportLocationColumns(db);

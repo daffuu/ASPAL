@@ -1,5 +1,6 @@
 import '../../../core/contracts/contracts.dart';
 import '../domain/models/report.dart';
+import '../domain/models/report_validation.dart';
 import 'report_local_data_source.dart';
 
 /// Adapter riwayat laporan milik sendiri untuk komposisi HistoryPort lintas modul.
@@ -125,6 +126,9 @@ class ReportHistoryAdapter implements HistoryPort {
     final syncedAt = _parseDate(item['synced_at']) ?? DateTime.now().toUtc();
     final createdAt = _parseDate(item['created_at']) ?? syncedAt;
     final updatedAt = _parseDate(item['updated_at']) ?? syncedAt;
+    final latitude = _toDouble(item['latitude']);
+    final longitude = _toDouble(item['longitude']);
+    final gpsSource = item['gps_source'] as String?;
     return Report(
       reportId: reportId,
       userId: userId,
@@ -140,10 +144,14 @@ class ReportHistoryAdapter implements HistoryPort {
         category: item['category'] as String?,
         severity: item['severity'] as String?,
         description: item['description'] as String?,
-        latitude: _toDouble(item['latitude']),
-        longitude: _toDouble(item['longitude']),
+        latitude: latitude,
+        longitude: longitude,
         gpsAccuracy: _toDouble(item['gps_accuracy']),
-        gpsSource: item['gps_source'] as String?,
+        gpsSource: gpsSource,
+        photoSource: gpsSource == ReportGpsSource.camera
+            ? ReportPhotoSource.camera
+            : (gpsSource == null ? null : ReportPhotoSource.gallery),
+        locationConfirmed: hasValidCoordinates(latitude, longitude),
       ),
     );
   }

@@ -13,10 +13,10 @@ Saat aplikasi dijalankan, `AuthModule` memakai `MockAuthRemoteDataSource` di mem
 - `lib/main.dart`, `lib/app_modules.dart` — Entry point dan inisialisasi modul (`AuthModule`, `ReportsModule`, `LocalNotificationService`).
 - `lib/routes/app_routes.dart` — Rute aplikasi beserta *auth guard*.
 - `lib/core/contracts/` — Kontrak lintas modul P0 (`SessionPort`, `ApiClient`, `ConnectivityPort`, `QueueAdapter`, `SyncPort`, `StorageQuotaPort`, `AccountDataPort`, `HistoryPort`, `NotificationPort`, `UpdateCheckPort`) dan DTO bersama.
-- `lib/core/database/` — Konfigurasi SQLite (`AppDatabase`) dengan alokasi `v1` (baseline), `v2` (Hasyfi), `v3` (Daffa).
-- `lib/core/notifications/` — Layanan notifikasi lokal Android (`flutter_local_notifications`).
+- `lib/core/database/` — Konfigurasi SQLite (`AppDatabase`) dengan alokasi `v1` (baseline), `v2` (Hasyfi), `v3` (Daffa), `v4` (lokasi I3-D: `photo_source`, `location_confirmed`), dan `v5` (notifikasi I3-F.5: `notification_dedup`, `device_registration_state` + rekonsiliasi I3-D).
+- `lib/core/notifications/` — Layanan notifikasi lokal Android (`flutter_local_notifications`), FCM client (`firebase_messaging` berbasis FID), sinkronisasi registrasi perangkat, dan deduplikasi persisten.
 - `lib/features/auth/` — Modul autentikasi & manajemen sesi.
-- `lib/features/reports/` — Modul pelaporan offline, kamera/galeri, GPS, kompresi foto (≤ 2 MB), SQLite per akun, dan peta (`flutter_map`).
+- `lib/features/reports/` — Modul pelaporan offline, kamera/galeri, EXIF GPS, pemilih titik lokasi interaktif (`flutter_map` + OpenStreetMap) & fallback manual, kompresi foto (≤ 2 MB), dan SQLite per akun.
 - `docs/openapi_v1.yaml` — Kontrak OpenAPI v1 untuk integrasi mobile dan backend.
 - `backend/` — Fondasi minimum FastAPI, SQLAlchemy, Alembic, dan konfigurasi Docker Compose MySQL 8.4.
 - `test/support/` — Fake ports dan fixture pengujian bersama.

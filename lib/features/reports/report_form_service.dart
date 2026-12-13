@@ -19,6 +19,8 @@ class ReportFormService {
     Uint8List? newPhoto,
     String? existingPath,
     String? source,
+    String? photoSource,
+    bool locationConfirmed = false,
     double? accuracy,
     String latitude = '',
     String longitude = '',
@@ -37,14 +39,35 @@ class ReportFormService {
       if (size != null && (size <= 0 || size > ReportPhotos.limit)) {
         throw const FormatException('Ganti foto dengan foto maksimal 2 MB.');
       }
+
+      final normalizedGpsSource = source == null || source.trim().isEmpty
+          ? null
+          : source.trim();
+      final normalizedPhotoSource = file == null
+          ? null
+          : (photoSource?.trim().isNotEmpty == true
+                ? photoSource!.trim()
+                : (normalizedGpsSource == ReportGpsSource.camera
+                      ? ReportPhotoSource.camera
+                      : (normalizedGpsSource != null
+                            ? ReportPhotoSource.gallery
+                            : editing?.content.photoSource)));
+      final hasCoords = hasValidCoordinates(lat, lng);
+      final effectiveAccuracy = hasCoords
+          ? accuracyForGpsSource(normalizedGpsSource, accuracy)
+          : null;
+      final effectiveConfirmed = locationConfirmed && hasCoords;
+
       final content = ReportContent(
         category: category,
         severity: severity,
         description: description.trim().isEmpty ? null : description.trim(),
         latitude: lat,
         longitude: lng,
-        gpsAccuracy: accuracy,
-        gpsSource: source,
+        gpsAccuracy: effectiveAccuracy,
+        gpsSource: normalizedGpsSource,
+        photoSource: normalizedPhotoSource,
+        locationConfirmed: effectiveConfirmed,
         photoLocalPath: file?.path,
         photoSizeBytes: size,
         thumbnailPath: newPhoto == null && existingPath != null
