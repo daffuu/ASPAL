@@ -82,6 +82,10 @@ FeedPost feedPostFromApiJson(
     json['photo_url'] ?? json['photo_remote_url'] ?? json['thumbnail_url'],
     mediaBaseUrl: mediaBaseUrl,
   ),
+  thumbnailUrl: resolveTimelineMediaUrl(
+    json['thumbnail_url'],
+    mediaBaseUrl: mediaBaseUrl,
+  ),
   thumbnailPath: json['thumbnail_path'] as String?,
   roadCondition: RoadCondition.fromDatabaseOrDefault(
     json['road_condition'] as String?,

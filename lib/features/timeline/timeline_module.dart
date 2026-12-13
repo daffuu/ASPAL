@@ -95,6 +95,7 @@ class TimelineModule {
          api: api,
          session: session,
          watermarks: watermarks,
+         reportHistory: reportHistory,
          mediaBaseUrl: mediaBaseUrl,
          now: now,
        ),

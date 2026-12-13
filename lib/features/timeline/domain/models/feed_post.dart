@@ -12,6 +12,7 @@ class FeedPost {
     required this.latitude,
     required this.longitude,
     this.photoUrl,
+    this.thumbnailUrl,
     this.thumbnailPath,
     this.roadCondition = RoadCondition.masihRusak,
     this.followupCount = 0,
@@ -29,6 +30,7 @@ class FeedPost {
   final double latitude;
   final double longitude;
   final String? photoUrl;
+  final String? thumbnailUrl;
   final String? thumbnailPath;
   final RoadCondition roadCondition;
   final int followupCount;

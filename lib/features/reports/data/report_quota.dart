@@ -31,9 +31,67 @@ Map<String, Object?> reportPayload(Map<String, Object?> row) => {
 };
 
 class ReportQuota implements StorageQuotaPort {
-  const ReportQuota(this.store, {this.followups});
+  const ReportQuota(
+    this.store, {
+    this.followups,
+    this.now,
+    this.reservationTtl = defaultReservationTtl,
+  });
+
+  static const defaultReservationTtl = Duration(minutes: 5);
+
   final AppDatabase store;
   final FollowupQuotaProvider? followups;
+  final DateTime Function()? now;
+  final Duration reservationTtl;
+
+  DateTime _currentUtc() => (now?.call() ?? DateTime.now()).toUtc();
+
+  Future<void> _ensureReservationsTable(DatabaseExecutor db) async {
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS quota_reservations ('
+      'id TEXT PRIMARY KEY, '
+      'user_id TEXT NOT NULL, '
+      'items INTEGER NOT NULL, '
+      'bytes INTEGER NOT NULL, '
+      'created_at TEXT)',
+    );
+    final columns = (await db.rawQuery('PRAGMA table_info(quota_reservations)'))
+        .map((row) => row['name'] as String?)
+        .toSet();
+    if (!columns.contains('created_at')) {
+      await db.execute(
+        'ALTER TABLE quota_reservations ADD COLUMN created_at TEXT',
+      );
+    }
+  }
+
+  Future<void> _pruneStaleReservations(DatabaseExecutor db) async {
+    final nowUtc = _currentUtc();
+    final cutoff = nowUtc.subtract(reservationTtl);
+    final rows = await db.query(
+      'quota_reservations',
+      columns: ['id', 'created_at'],
+    );
+    final nowIso = nowUtc.toIso8601String();
+    for (final row in rows) {
+      final id = row['id'] as String;
+      final raw = row['created_at'] as String?;
+      if (raw == null || raw.trim().isEmpty) {
+        await db.update(
+          'quota_reservations',
+          {'created_at': nowIso},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        continue;
+      }
+      final createdAt = DateTime.tryParse(raw)?.toUtc();
+      if (createdAt == null || !createdAt.isAfter(cutoff)) {
+        await db.delete('quota_reservations', where: 'id = ?', whereArgs: [id]);
+      }
+    }
+  }
 
   Future<QuotaUsage> _usage(DatabaseExecutor db, String user) async {
     final rows = await db.query(
@@ -62,9 +120,8 @@ class ReportQuota implements StorageQuotaPort {
         }
       }
     }
-    await db.execute(
-      'CREATE TABLE IF NOT EXISTS quota_reservations (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, items INTEGER NOT NULL, bytes INTEGER NOT NULL)',
-    );
+    await _ensureReservationsTable(db);
+    await _pruneStaleReservations(db);
     final held = (await db.rawQuery(
       'SELECT COALESCE(SUM(items),0) AS items, COALESCE(SUM(bytes),0) AS bytes FROM quota_reservations WHERE user_id=?',
       [user],
@@ -106,6 +163,7 @@ class ReportQuota implements StorageQuotaPort {
         'user_id': userId,
         'items': items,
         'bytes': bytes,
+        'created_at': _currentUtc().toIso8601String(),
       });
       return id;
     });

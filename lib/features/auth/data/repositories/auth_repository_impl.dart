@@ -28,6 +28,8 @@ class AuthRepositoryImpl implements AuthRepository {
   final Map<String, Future<AuthSession>> _refreshes = {};
   final StreamController<SessionSnapshot?> _sessionChangesController =
       StreamController<SessionSnapshot?>.broadcast();
+  final StreamController<AuthSession?> _authSessionChangesController =
+      StreamController<AuthSession?>.broadcast();
   final StreamController<String> _sessionExpiredController =
       StreamController<String>.broadcast();
 
@@ -40,11 +42,21 @@ class AuthRepositoryImpl implements AuthRepository {
   Stream<SessionSnapshot?> get sessionChanges =>
       _sessionChangesController.stream;
 
+  /// Stream perubahan sesi lengkap (termasuk token terbaru) untuk sinkronisasi `AuthController`.
+  Stream<AuthSession?> get authSessionChanges =>
+      _authSessionChangesController.stream;
+
   /// Stream ID pengguna yang sesinya kedaluwarsa/dicabut server (FR-02).
   Stream<String> get sessionExpiredEvents => _sessionExpiredController.stream;
 
   /// ID pengguna terakhir yang sesinya berakhir dan memerlukan login ulang.
   String? get lastExpiredUserId => _lastExpiredUserId;
+
+  /// Waktu kini sesuai clock repository (berguna untuk konsistensi test dengan clock buatan).
+  DateTime now() => _nowFn();
+
+  /// Membaca sesi tersimpan langsung dari secure storage tanpa memicu refresh jaringan.
+  Future<AuthSession?> getLocalSession() => _local.getSession();
 
   int _nextGeneration([int? existingGeneration]) {
     final base = math.max(_generationCounter, existingGeneration ?? 0);
@@ -53,6 +65,9 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   void _emitSession(AuthSession? session) {
+    if (!_authSessionChangesController.isClosed) {
+      _authSessionChangesController.add(session);
+    }
     if (!_sessionChangesController.isClosed) {
       _sessionChangesController.add(
         session?.toSessionSnapshot(logoutEpoch: _logoutEpoch),
@@ -547,6 +562,7 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   Future<void> dispose() async {
+    await _authSessionChangesController.close();
     await _sessionChangesController.close();
     await _sessionExpiredController.close();
   }

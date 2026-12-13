@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -5,7 +6,9 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../theme/app_theme.dart';
 import '../../../widgets/state_views.dart';
+import '../../reports/data/report_photos.dart';
 import '../../reports/presentation/report_presentation.dart';
+import '../data/followup_repository_impl.dart';
 import '../domain/models/followup.dart';
 import '../domain/models/road_condition.dart';
 import '../domain/repositories/followup_repository.dart';
@@ -20,6 +23,7 @@ class FollowupFormScreen extends StatefulWidget {
     this.initialFollowup,
     this.reportSummary,
     this.pickPhotoBytes,
+    this.discardPhoto,
   });
 
   final String serverReportId;
@@ -27,6 +31,7 @@ class FollowupFormScreen extends StatefulWidget {
   final Followup? initialFollowup;
   final String? reportSummary;
   final Future<Uint8List?> Function(ImageSource source)? pickPhotoBytes;
+  final Future<void> Function(String path)? discardPhoto;
 
   @override
   State<FollowupFormScreen> createState() => _FollowupFormScreenState();
@@ -34,6 +39,7 @@ class FollowupFormScreen extends StatefulWidget {
 
 class _FollowupFormScreenState extends State<FollowupFormScreen> {
   final _noteController = TextEditingController();
+  final Set<String> _unsavedPickedPhotoPaths = {};
   RoadCondition? _roadCondition;
   String? _photoLocalPath;
   String? _thumbnailPath;
@@ -66,7 +72,29 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
   @override
   void dispose() {
     _noteController.dispose();
+    for (final orphan in _unsavedPickedPhotoPaths.toList()) {
+      unawaited(_deleteOwnedTempPhoto(orphan));
+    }
+    _unsavedPickedPhotoPaths.clear();
     super.dispose();
+  }
+
+  Future<void> _deleteOwnedTempPhoto(String? photoPath) async {
+    if (photoPath == null || photoPath.trim().isEmpty) return;
+    try {
+      if (widget.discardPhoto != null) {
+        await widget.discardPhoto!(photoPath);
+        return;
+      }
+      final repo = widget.followupRepository;
+      if (repo is FollowupRepositoryImpl) {
+        await repo.discardUnsavedPhoto(photoPath);
+        return;
+      }
+      await const ReportPhotos().discard(photoPath);
+    } catch (_) {
+      // Pembersihan file sementara tidak boleh mengganggu alur form.
+    }
   }
 
   FollowupContent _buildContent() {
@@ -109,12 +137,26 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
       final saved = await widget.followupRepository.prepareAndPersistPhoto(
         bytes,
       );
-      if (!mounted) return;
+      if (!mounted) {
+        unawaited(_deleteOwnedTempPhoto(saved.path));
+        return;
+      }
+      final previousUnsaved =
+          (_photoLocalPath != null &&
+              _photoLocalPath != saved.path &&
+              _unsavedPickedPhotoPaths.remove(_photoLocalPath))
+          ? _photoLocalPath
+          : null;
+      _unsavedPickedPhotoPaths.add(saved.path);
       setState(() {
         _photoLocalPath = saved.path;
+        _thumbnailPath = null;
         _photoSizeBytes = saved.sizeBytes;
         _pickingPhoto = false;
       });
+      if (previousUnsaved != null) {
+        unawaited(_deleteOwnedTempPhoto(previousUnsaved));
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -128,16 +170,24 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
   }
 
   void _removePhoto() {
-    if (!_editable || _saving) return;
+    if (!_editable || _saving || _pickingPhoto) return;
+    final removedUnsaved =
+        (_photoLocalPath != null &&
+            _unsavedPickedPhotoPaths.remove(_photoLocalPath))
+        ? _photoLocalPath
+        : null;
     setState(() {
       _photoLocalPath = null;
       _thumbnailPath = null;
       _photoSizeBytes = null;
     });
+    if (removedUnsaved != null) {
+      unawaited(_deleteOwnedTempPhoto(removedUnsaved));
+    }
   }
 
   Future<void> _saveDraft() async {
-    if (!_editable || _saving) return;
+    if (!_editable || _saving || _pickingPhoto) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -158,6 +208,9 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
           content,
         );
       }
+      if (content.photoLocalPath != null) {
+        _unsavedPickedPhotoPaths.remove(content.photoLocalPath);
+      }
       if (!mounted) return;
       _finishAndClose();
     } catch (e) {
@@ -173,7 +226,7 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_editable || _saving) return;
+    if (!_editable || _saving || _pickingPhoto) return;
     if (_roadCondition == null) {
       setState(() => _error = 'Kondisi jalan wajib dipilih sebelum dikirim.');
       return;
@@ -183,11 +236,15 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
       _error = null;
     });
     try {
+      final content = _buildContent();
       await widget.followupRepository.submitFollowup(
         widget.serverReportId,
-        _buildContent(),
+        content,
         followupId: widget.initialFollowup?.followupId,
       );
+      if (content.photoLocalPath != null) {
+        _unsavedPickedPhotoPaths.remove(content.photoLocalPath);
+      }
       if (!mounted) return;
       _finishAndClose();
     } catch (e) {
@@ -204,7 +261,7 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
 
   Future<void> _confirmAndDelete() async {
     final initial = widget.initialFollowup;
-    if (initial == null || !_editable || _saving) return;
+    if (initial == null || !_editable || _saving || _pickingPhoto) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -268,258 +325,268 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
         (_photoLocalPath?.trim().isNotEmpty ?? false) ||
         (_thumbnailPath?.trim().isNotEmpty ?? false);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_isEdit ? 'Edit Tindak Lanjut' : 'Tambah Tindak Lanjut'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (widget.reportSummary != null &&
-                widget.reportSummary!.trim().isNotEmpty) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.place_outlined,
-                      size: 16,
-                      color: AppColors.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        widget.reportSummary!,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.text,
+    return PopScope(
+      canPop: !_saving,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_isEdit ? 'Edit Tindak Lanjut' : 'Tambah Tindak Lanjut'),
+          backgroundColor: AppColors.primary,
+          foregroundColor: Colors.white,
+        ),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.reportSummary != null &&
+                  widget.reportSummary!.trim().isNotEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.place_outlined,
+                        size: 16,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          widget.reportSummary!,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.text,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-            ],
-            if (!_editable && initial != null) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.warningBg,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.lock_outline,
-                      size: 18,
-                      color: AppColors.warningText,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Tindak lanjut berstatus ${initial.syncStatus.label} tidak dapat diubah atau dihapus.',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.warningText,
-                          fontWeight: FontWeight.w600,
+                const SizedBox(height: 16),
+              ],
+              if (!_editable && initial != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.warningBg,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.lock_outline,
+                        size: 18,
+                        color: AppColors.warningText,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Tindak lanjut berstatus ${initial.syncStatus.label} tidak dapat diubah atau dihapus.',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.warningText,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+              if (initial != null &&
+                  initial.lastErrorMessage != null &&
+                  initial.lastErrorMessage!.trim().isNotEmpty &&
+                  _error == null) ...[
+                ErrorBanner(
+                  message:
+                      'Gagal sebelumnya: ${sanitizeUserError(initial.lastErrorMessage)}',
+                ),
+                const SizedBox(height: 16),
+              ],
+              if (_error != null) ...[
+                ErrorBanner(message: _error!),
+                const SizedBox(height: 16),
+              ],
+              const Text(
+                'KONDISI JALAN TERKINI *',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.8,
+                  color: AppColors.textMuted,
                 ),
               ),
-              const SizedBox(height: 16),
-            ],
-            if (initial != null &&
-                initial.lastErrorMessage != null &&
-                initial.lastErrorMessage!.trim().isNotEmpty &&
-                _error == null) ...[
-              ErrorBanner(
-                message:
-                    'Gagal sebelumnya: ${sanitizeUserError(initial.lastErrorMessage)}',
+              const SizedBox(height: 8),
+              for (final condition in RoadCondition.values) ...[
+                _ConditionOption(
+                  condition: condition,
+                  selected: _roadCondition == condition,
+                  enabled: _editable && !_saving,
+                  onTap: () => setState(() {
+                    _roadCondition = condition;
+                    _error = null;
+                  }),
+                ),
+                const SizedBox(height: 8),
+              ],
+              const SizedBox(height: 12),
+              const Text(
+                'CATATAN (OPSIONAL)',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.8,
+                  color: AppColors.textMuted,
+                ),
               ),
-              const SizedBox(height: 16),
-            ],
-            if (_error != null) ...[
-              ErrorBanner(message: _error!),
-              const SizedBox(height: 16),
-            ],
-            const Text(
-              'KONDISI JALAN TERKINI *',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-                color: AppColors.textMuted,
-              ),
-            ),
-            const SizedBox(height: 8),
-            for (final condition in RoadCondition.values) ...[
-              _ConditionOption(
-                condition: condition,
-                selected: _roadCondition == condition,
+              const SizedBox(height: 8),
+              TextField(
+                key: const ValueKey('followup-note-field'),
+                controller: _noteController,
                 enabled: _editable && !_saving,
-                onTap: () => setState(() {
-                  _roadCondition = condition;
-                  _error = null;
-                }),
-              ),
-              const SizedBox(height: 8),
-            ],
-            const SizedBox(height: 12),
-            const Text(
-              'CATATAN (OPSIONAL)',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-                color: AppColors.textMuted,
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              key: const ValueKey('followup-note-field'),
-              controller: _noteController,
-              enabled: _editable && !_saving,
-              maxLines: 4,
-              decoration: InputDecoration(
-                hintText: 'Tambahkan keterangan kondisi jalan di lapangan...',
-                filled: true,
-                fillColor: AppColors.surface,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.border),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.border),
+                maxLines: 4,
+                decoration: InputDecoration(
+                  hintText: 'Tambahkan keterangan kondisi jalan di lapangan...',
+                  filled: true,
+                  fillColor: AppColors.surface,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: AppColors.border),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: AppColors.border),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 20),
-            const Text(
-              'FOTO PENDUKUNG (OPSIONAL, MAKS 2 MB)',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-                color: AppColors.textMuted,
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (hasPhoto) ...[
-              TimelinePhoto(
-                localPath: _photoLocalPath,
-                thumbnailPath: _thumbnailPath,
-                height: 180,
+              const SizedBox(height: 20),
+              const Text(
+                'FOTO PENDUKUNG (OPSIONAL, MAKS 2 MB)',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.8,
+                  color: AppColors.textMuted,
+                ),
               ),
               const SizedBox(height: 8),
+              if (hasPhoto) ...[
+                TimelinePhoto(
+                  localPath: _photoLocalPath,
+                  thumbnailPath: _thumbnailPath,
+                  height: 180,
+                ),
+                const SizedBox(height: 8),
+                if (_editable)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: (_saving || _pickingPhoto)
+                          ? null
+                          : _removePhoto,
+                      icon: const Icon(Icons.delete_outline, size: 16),
+                      label: const Text('Hapus Foto'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.danger,
+                      ),
+                    ),
+                  ),
+              ],
               if (_editable)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: _saving ? null : _removePhoto,
-                    icon: const Icon(Icons.delete_outline, size: 16),
-                    label: const Text('Hapus Foto'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.danger,
-                    ),
-                  ),
-                ),
-            ],
-            if (_editable)
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: (_saving || _pickingPhoto)
-                          ? null
-                          : () => _attachPhoto(ImageSource.camera),
-                      icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                      label: const Text('Kamera'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: (_saving || _pickingPhoto)
+                            ? null
+                            : () => _attachPhoto(ImageSource.camera),
+                        icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                        label: const Text('Kamera'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: (_saving || _pickingPhoto)
-                          ? null
-                          : () => _attachPhoto(ImageSource.gallery),
-                      icon: const Icon(Icons.photo_library_outlined, size: 18),
-                      label: const Text('Galeri'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: (_saving || _pickingPhoto)
+                            ? null
+                            : () => _attachPhoto(ImageSource.gallery),
+                        icon: const Icon(
+                          Icons.photo_library_outlined,
+                          size: 18,
+                        ),
+                        label: const Text('Galeri'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            if (_editable) ...[
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: _saving ? null : _submit,
-                icon: const Icon(Icons.send_rounded, size: 18),
-                label: const Text('Kirim Tindak Lanjut'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: _saving ? null : _saveDraft,
-                icon: const Icon(Icons.save_outlined, size: 18),
-                label: const Text('Simpan Draft'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-              if (_isEdit) ...[
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: _saving ? null : _confirmAndDelete,
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                  label: const Text('Hapus Tindak Lanjut'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.danger,
-                    backgroundColor: const Color(0xFFFEF2F2),
-                    side: const BorderSide(color: Color(0xFFFECACA)),
+              if (_editable) ...[
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: (_saving || _pickingPhoto) ? null : _submit,
+                  icon: const Icon(Icons.send_rounded, size: 18),
+                  label: const Text('Kirim Tindak Lanjut'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primary,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                 ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: (_saving || _pickingPhoto) ? null : _saveDraft,
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('Simpan Draft'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                if (_isEdit) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: (_saving || _pickingPhoto)
+                        ? null
+                        : _confirmAndDelete,
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    label: const Text('Hapus Tindak Lanjut'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.danger,
+                      backgroundColor: const Color(0xFFFEF2F2),
+                      side: const BorderSide(color: Color(0xFFFECACA)),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ],
-          ],
+          ),
         ),
       ),
     );

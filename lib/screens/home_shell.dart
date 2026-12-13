@@ -131,6 +131,7 @@ class _HomeShellState extends State<HomeShell> {
                   followupRepository: AppModules.timeline.followupRepository,
                   currentUserId: userId,
                   getAccessToken: () => AuthModule.sessionPort.accessToken(),
+                  active: _index == 0,
                 ),
                 const OfflineGeotaggingCamera(),
                 CombinedHistoryScreen(

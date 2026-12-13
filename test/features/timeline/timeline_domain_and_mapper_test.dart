@@ -207,6 +207,38 @@ void main() {
       expect(post.cachedAt, cachedAt);
     });
 
+    test('feedPostFromApiJson resolves thumbnail_url separately from photo_url and keeps 15 SQLite columns', () {
+      final cachedAt = DateTime.utc(2026, 12, 11, 12);
+      final post = feedPostFromApiJson(
+        {
+          'server_report_id': 'srv-thumb-1',
+          'user_id': 'usr-9',
+          'display_name': 'Siti',
+          'category': 'Lubang',
+          'severity': 'Parah',
+          'latitude': -0.94,
+          'longitude': 100.35,
+          'photo_url': '/api/v1/timeline/media/full-1',
+          'thumbnail_url': '/api/v1/timeline/media/thumb-1',
+          'road_condition': 'MASIH_RUSAK',
+          'followup_count': 2,
+          'created_at': '2026-12-11T08:00:00Z',
+        },
+        cachedAt: cachedAt,
+        mediaBaseUrl: 'http://127.0.0.1:8000',
+      );
+
+      expect(
+        post.photoUrl,
+        'http://127.0.0.1:8000/api/v1/timeline/media/full-1',
+      );
+      expect(
+        post.thumbnailUrl,
+        'http://127.0.0.1:8000/api/v1/timeline/media/thumb-1',
+      );
+      expect(feedPostToRow(post).length, 15);
+    });
+
     test('Followup round-trips all SQLite columns in UTC and maps upload JSON without user_id', () {
       final time = DateTime.parse('2026-12-11T17:15:00.500+07:00').toLocal();
       final followup = Followup(

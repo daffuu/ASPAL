@@ -50,13 +50,19 @@ class LocalNotificationPortAdapter implements NotificationPort {
         payload['body']?.toString() ??
         'Ada pembaruan kondisi jalan pada laporan Anda.';
 
+    final encodedPayload = serverReportId.isNotEmpty
+        ? (targetUserId != null && targetUserId.isNotEmpty
+              ? 'report:$serverReportId|$targetUserId'
+              : 'report:$serverReportId')
+        : null;
+
     return _service.showFollowupUpdateNotification(
       serverFollowupId: serverFollowupId.isNotEmpty
           ? serverFollowupId
           : trimmedId,
       title: title,
       body: body,
-      payload: serverReportId.isNotEmpty ? 'report:$serverReportId' : null,
+      payload: encodedPayload,
     );
   }
 }

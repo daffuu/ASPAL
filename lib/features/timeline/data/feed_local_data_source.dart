@@ -95,6 +95,80 @@ class FeedLocalDataSource {
     return rows.isEmpty ? null : feedPostFromRow(rows.single);
   }
 
+  /// Fallback lokal dari tabel `reports` milik pengguna aktif saat laporan TERKIRIM
+  /// dibuka offline tetapi belum ada di cache `feed_posts` (FR-19).
+  Future<FeedPost?> getOwnedReportPostByServerId(
+    String ownerUserId,
+    String serverReportId, {
+    String? mediaBaseUrl,
+  }) async {
+    try {
+      final rows = await (await _openDatabase()).query(
+        'reports',
+        where: 'user_id = ? AND server_report_id = ?',
+        whereArgs: [ownerUserId, serverReportId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return null;
+      final row = rows.single;
+      final createdAt =
+          DateTime.tryParse(row['created_at'] as String? ?? '')?.toUtc() ??
+          DateTime.now().toUtc();
+      final cachedAt =
+          DateTime.tryParse(
+            (row['synced_at'] ?? row['updated_at'] ?? row['created_at'])
+                    as String? ??
+                '',
+          )?.toUtc() ??
+          createdAt;
+      final thumbPath = (row['thumbnail_path'] as String?)?.trim();
+      final localPhotoPath = (row['photo_local_path'] as String?)?.trim();
+      final resolvedThumbPath = (thumbPath != null && thumbPath.isNotEmpty)
+          ? thumbPath
+          : ((localPhotoPath != null && localPhotoPath.isNotEmpty)
+                ? localPhotoPath
+                : null);
+      final category = (row['category'] as String?)?.trim();
+      return FeedPost(
+        serverReportId: serverReportId,
+        userId: ownerUserId,
+        displayName: 'Anda',
+        category: (category != null && category.isNotEmpty)
+            ? category
+            : 'Laporan Kerusakan',
+        severity: (row['severity'] as String?) ?? '',
+        description: row['description'] as String?,
+        latitude: (row['latitude'] as num?)?.toDouble() ?? 0,
+        longitude: (row['longitude'] as num?)?.toDouble() ?? 0,
+        photoUrl: resolveTimelineMediaUrl(
+          row['photo_remote_url'] ?? row['thumbnail_url'],
+          mediaBaseUrl: mediaBaseUrl,
+        ),
+        thumbnailUrl: resolveTimelineMediaUrl(
+          row['thumbnail_url'],
+          mediaBaseUrl: mediaBaseUrl,
+        ),
+        thumbnailPath: resolvedThumbPath,
+        roadCondition: _parseRoadConditionOrDefault(
+          row['road_condition'] as String?,
+        ),
+        createdAt: createdAt,
+        cachedAt: cachedAt,
+      );
+    } on DatabaseException {
+      return null;
+    }
+  }
+
+  RoadCondition _parseRoadConditionOrDefault(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return RoadCondition.masihRusak;
+    try {
+      return RoadCondition.fromDatabase(raw.trim());
+    } on FormatException {
+      return RoadCondition.masihRusak;
+    }
+  }
+
   Future<DateTime?> getLatestCachedAt(String ownerUserId) async {
     final rows = await (await _openDatabase()).query(
       'feed_posts',
@@ -116,45 +190,143 @@ class FeedLocalDataSource {
     final db = await _openDatabase();
     final removedPaths = <String?>[];
     await db.transaction((tx) async {
-      for (final item in followups) {
-        final existing = await tx.query(
-          'followups',
-          columns: ['cached_at', 'thumbnail_path'],
-          where: 'cache_owner_user_id = ? AND followup_id = ?',
-          whereArgs: [ownerUserId, item.followupId],
-        );
-        // Jangan timpa transaksi lokal milik sendiri (cached_at == null).
-        if (existing.isNotEmpty && existing.single['cached_at'] == null) {
-          continue;
-        }
-        if (existing.isNotEmpty) {
-          final oldThumb = existing.single['thumbnail_path'] as String?;
-          if (oldThumb != item.content.thumbnailPath) {
-            removedPaths.add(oldThumb);
-          }
-        }
-        final cached = Followup(
-          followupId: item.followupId,
-          serverReportId: item.serverReportId,
-          serverFollowupId: item.serverFollowupId,
-          userId: item.userId,
-          displayName: item.displayName,
-          content: item.content,
-          photoRemoteUrl: item.photoRemoteUrl,
-          syncStatus: SyncStatus.terkirim,
-          createdAt: item.createdAt,
-          updatedAt: item.updatedAt,
-          syncedAt: item.syncedAt,
-          cachedAt: (item.cachedAt ?? DateTime.now()).toUtc(),
-        );
-        await tx.insert('followups', {
-          'cache_owner_user_id': ownerUserId,
-          ...followupToRow(cached),
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-      }
+      removedPaths.addAll(
+        await _upsertCachedFollowupsInTx(tx, ownerUserId, followups),
+      );
       removedPaths.addAll(await _evictOverflow(tx, ownerUserId));
     });
     await discardUnreferencedTimelineFiles(db, removedPaths);
+  }
+
+  /// Menyelaraskan cache tindak lanjut untuk satu laporan dengan daftar otoritatif
+  /// server: menghapus baris cache/TERKIRIM yang sudah dihapus di server sambil
+  /// mempertahankan seluruh tindak lanjut lokal yang belum terkirim.
+  Future<void> reconcileCachedFollowups(
+    String ownerUserId,
+    String serverReportId,
+    List<Followup> serverFollowups,
+  ) async {
+    final db = await _openDatabase();
+    if (serverFollowups.isEmpty) {
+      final probe = await db.query(
+        'followups',
+        columns: ['followup_id'],
+        where: "cache_owner_user_id = ? AND server_report_id = ? AND (cached_at IS NOT NULL OR sync_status = 'TERKIRIM')",
+        whereArgs: [ownerUserId, serverReportId],
+        limit: 1,
+      );
+      if (probe.isEmpty) return;
+    }
+    final removedPaths = <String?>[];
+    final authoritativeServerIds = <String>{
+      for (final item in serverFollowups)
+        if (item.serverFollowupId != null &&
+            item.serverFollowupId!.trim().isNotEmpty)
+          item.serverFollowupId!.trim(),
+    };
+    final authoritativeNoServerIdFollowupIds = <String>{
+      for (final item in serverFollowups)
+        if (item.serverFollowupId == null ||
+            item.serverFollowupId!.trim().isEmpty)
+          item.followupId,
+    };
+    final allAuthoritativeFollowupIds = <String>{
+      for (final item in serverFollowups) item.followupId,
+    };
+
+    await db.transaction((tx) async {
+      final existingRows = await tx.query(
+        'followups',
+        columns: [
+          'followup_id',
+          'server_followup_id',
+          'sync_status',
+          'cached_at',
+          'thumbnail_path',
+          'photo_local_path',
+        ],
+        where: 'cache_owner_user_id = ? AND server_report_id = ?',
+        whereArgs: [ownerUserId, serverReportId],
+      );
+
+      for (final row in existingRows) {
+        final isLocalUnsent =
+            row['cached_at'] == null &&
+            row['sync_status'] != SyncStatus.terkirim.databaseValue;
+        if (isLocalUnsent) continue;
+
+        final rowFollowupId = row['followup_id'] as String;
+        final rowServerId = (row['server_followup_id'] as String?)?.trim();
+        final stillExistsOnServer =
+            (rowServerId != null && rowServerId.isNotEmpty)
+            ? (authoritativeServerIds.contains(rowServerId) ||
+                  authoritativeNoServerIdFollowupIds.contains(rowFollowupId))
+            : allAuthoritativeFollowupIds.contains(rowFollowupId);
+
+        if (!stillExistsOnServer) {
+          removedPaths.add(row['thumbnail_path'] as String?);
+          removedPaths.add(row['photo_local_path'] as String?);
+          await tx.delete(
+            'followups',
+            where: 'cache_owner_user_id = ? AND followup_id = ?',
+            whereArgs: [ownerUserId, rowFollowupId],
+          );
+        }
+      }
+
+      if (serverFollowups.isNotEmpty) {
+        removedPaths.addAll(
+          await _upsertCachedFollowupsInTx(tx, ownerUserId, serverFollowups),
+        );
+        removedPaths.addAll(await _evictOverflow(tx, ownerUserId));
+      }
+    });
+    await discardUnreferencedTimelineFiles(db, removedPaths);
+  }
+
+  Future<List<String?>> _upsertCachedFollowupsInTx(
+    Transaction tx,
+    String ownerUserId,
+    List<Followup> followups,
+  ) async {
+    final removedPaths = <String?>[];
+    for (final item in followups) {
+      final existing = await tx.query(
+        'followups',
+        columns: ['cached_at', 'thumbnail_path'],
+        where: 'cache_owner_user_id = ? AND followup_id = ?',
+        whereArgs: [ownerUserId, item.followupId],
+      );
+      // Jangan timpa transaksi lokal milik sendiri (cached_at == null).
+      if (existing.isNotEmpty && existing.single['cached_at'] == null) {
+        continue;
+      }
+      if (existing.isNotEmpty) {
+        final oldThumb = existing.single['thumbnail_path'] as String?;
+        if (oldThumb != item.content.thumbnailPath) {
+          removedPaths.add(oldThumb);
+        }
+      }
+      final cached = Followup(
+        followupId: item.followupId,
+        serverReportId: item.serverReportId,
+        serverFollowupId: item.serverFollowupId,
+        userId: item.userId,
+        displayName: item.displayName,
+        content: item.content,
+        photoRemoteUrl: item.photoRemoteUrl,
+        syncStatus: SyncStatus.terkirim,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+        syncedAt: item.syncedAt,
+        cachedAt: (item.cachedAt ?? DateTime.now()).toUtc(),
+      );
+      await tx.insert('followups', {
+        'cache_owner_user_id': ownerUserId,
+        ...followupToRow(cached),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    return removedPaths;
   }
 
   Future<List<Followup>> listPublicFollowups(

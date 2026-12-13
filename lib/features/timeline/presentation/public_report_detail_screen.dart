@@ -27,6 +27,7 @@ class PublicReportDetailScreen extends StatefulWidget {
     this.currentUserId,
     this.initialPost,
     this.authHeaders,
+    this.loadAuthHeaders,
     this.tileProvider,
     this.pickPhotoBytes,
   });
@@ -37,6 +38,7 @@ class PublicReportDetailScreen extends StatefulWidget {
   final String? currentUserId;
   final FeedPost? initialPost;
   final Map<String, String>? authHeaders;
+  final Future<Map<String, String>?> Function()? loadAuthHeaders;
   final TileProvider? tileProvider;
   final Future<Uint8List?> Function(ImageSource source)? pickPhotoBytes;
 
@@ -47,13 +49,23 @@ class PublicReportDetailScreen extends StatefulWidget {
 
 class _PublicReportDetailScreenState extends State<PublicReportDetailScreen> {
   ReportPublicDetail? _detail;
+  Map<String, String>? _authHeaders;
   bool _loading = true;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _authHeaders = widget.authHeaders;
     _load();
+  }
+
+  @override
+  void didUpdateWidget(PublicReportDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.authHeaders != oldWidget.authHeaders && _authHeaders == null) {
+      _authHeaders = widget.authHeaders;
+    }
   }
 
   Future<void> _load() async {
@@ -67,9 +79,18 @@ class _PublicReportDetailScreenState extends State<PublicReportDetailScreen> {
       final result = await widget.timelineRepository.fetchReportDetail(
         widget.serverReportId,
       );
+      Map<String, String>? refreshedHeaders = _authHeaders;
+      if (widget.loadAuthHeaders != null) {
+        try {
+          refreshedHeaders = await widget.loadAuthHeaders!();
+        } catch (_) {
+          // Pertahankan header otorisasi terakhir jika pembacaan token gagal sementara.
+        }
+      }
       if (!mounted) return;
       setState(() {
         _detail = result;
+        _authHeaders = refreshedHeaders ?? _authHeaders;
         _loading = false;
         _error = null;
       });
@@ -164,10 +185,11 @@ class _PublicReportDetailScreenState extends State<PublicReportDetailScreen> {
           ],
           TimelinePhoto(
             thumbnailPath: post.thumbnailPath,
-            remoteUrl: post.photoUrl,
-            authHeaders: widget.authHeaders,
+            remoteUrl: post.photoUrl ?? post.thumbnailUrl,
+            authHeaders: _authHeaders,
             height: 220,
             borderRadius: 16,
+            preferRemoteOverThumbnail: !detail.fromCache,
           ),
           const SizedBox(height: 16),
           Wrap(
@@ -298,7 +320,8 @@ class _PublicReportDetailScreenState extends State<PublicReportDetailScreen> {
                 isOwn:
                     widget.currentUserId != null &&
                     followup.isOwnedBy(widget.currentUserId!),
-                authHeaders: widget.authHeaders,
+                authHeaders: _authHeaders,
+                fromCache: detail.fromCache,
                 onEdit: () => _openFollowupForm(editing: followup),
               ),
               const SizedBox(height: 10),
@@ -315,6 +338,7 @@ class _FollowupCard extends StatelessWidget {
     required this.canEdit,
     required this.isOwn,
     this.authHeaders,
+    this.fromCache = false,
     required this.onEdit,
   });
 
@@ -322,6 +346,7 @@ class _FollowupCard extends StatelessWidget {
   final bool canEdit;
   final bool isOwn;
   final Map<String, String>? authHeaders;
+  final bool fromCache;
   final VoidCallback onEdit;
 
   @override
@@ -410,6 +435,7 @@ class _FollowupCard extends StatelessWidget {
               authHeaders: authHeaders,
               height: 150,
               borderRadius: 10,
+              preferRemoteOverThumbnail: !fromCache,
             ),
           ],
         ],

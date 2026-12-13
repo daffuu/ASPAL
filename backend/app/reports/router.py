@@ -14,7 +14,7 @@ from app.models.tables import MediaAssetTable, ReportTable
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
 from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -28,12 +28,24 @@ class UploadData(BaseModel):
     report_id: UUID
     category: Literal["Lubang", "Retak", "Amblas", "Genangan"]
     severity: Literal["Ringan", "Sedang", "Parah", "Sangat Parah"] | None = None
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=10000)
     latitude: float = Field(ge=-90, le=90, strict=True)
     longitude: float = Field(ge=-180, le=180, strict=True)
     gps_source: Literal["camera", "manual"]
-    gps_accuracy: float | None = Field(default=None, ge=0)
+    gps_accuracy: float | None = Field(default=None, ge=0, le=1e7)
     created_at: datetime | None = None
+
+    @field_validator("created_at")
+    @classmethod
+    def validate_created_at_year(cls, value: datetime | None) -> datetime | None:
+        if value is not None:
+            try:
+                dt_utc = value.astimezone(UTC) if value.tzinfo else value
+            except OverflowError as exc:
+                raise ValueError("created_at berada di luar rentang yang didukung.") from exc
+            if not (1970 <= dt_utc.year <= 9999):
+                raise ValueError("Tahun created_at harus antara 1970 dan 9999.")
+        return value
 
 
 def error(status, code, message):

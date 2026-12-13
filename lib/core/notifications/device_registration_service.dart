@@ -17,6 +17,7 @@ class DeviceRegistrationService {
     required this._deviceIdProvider,
     required this._installationIdListenable,
     required this._openDatabase,
+    this.onRequestFid,
     this.platform = 'android',
     DateTime Function()? now,
   }) : _now = now ?? (() => DateTime.now().toUtc());
@@ -27,6 +28,7 @@ class DeviceRegistrationService {
   final Future<String?> Function() _deviceIdProvider;
   final ValueListenable<String?> _installationIdListenable;
   final Future<Database> Function() _openDatabase;
+  Future<void> Function()? onRequestFid;
   final String platform;
   final DateTime Function() _now;
 
@@ -36,6 +38,8 @@ class DeviceRegistrationService {
   Future<bool>? _inFlight;
   bool _resyncRequested = false;
   bool _resyncForce = false;
+  bool _resyncRequestFid = false;
+  bool _requestingFid = false;
   bool _started = false;
   String? _lastSyncedUserId;
   String? _lastSyncedFid;
@@ -74,7 +78,12 @@ class DeviceRegistrationService {
     try {
       final state = await _readState();
       final pending = (state?['pending_sync'] as int?) == 1;
-      if (pending || _lastSyncedUserId == null || _lastSyncedFid == null) {
+      final fidMissing =
+          (_installationIdListenable.value?.trim() ?? '').isEmpty;
+      if (pending ||
+          fidMissing ||
+          _lastSyncedUserId == null ||
+          _lastSyncedFid == null) {
         await syncCurrentDevice();
       }
     } catch (_) {
@@ -82,38 +91,72 @@ class DeviceRegistrationService {
     }
   }
 
-  Future<bool> syncCurrentDevice({bool force = false}) {
+  Future<bool> syncCurrentDevice({
+    bool force = false,
+    bool requestFidIfMissing = true,
+  }) {
     final active = _inFlight;
     if (active != null) {
       _resyncRequested = true;
       if (force) _resyncForce = true;
+      if (requestFidIfMissing && !_requestingFid) {
+        _resyncRequestFid = true;
+      }
       return active;
     }
 
     late final Future<bool> future;
-    future = _syncInternal(force: force).whenComplete(() {
-      if (identical(_inFlight, future)) {
-        _inFlight = null;
-      }
-      if (_resyncRequested && _started) {
-        final nextForce = _resyncForce;
-        _resyncRequested = false;
-        _resyncForce = false;
-        unawaited(syncCurrentDevice(force: nextForce));
-      }
-    });
+    future =
+        _syncInternal(
+          force: force,
+          requestFidIfMissing: requestFidIfMissing,
+        ).whenComplete(() {
+          if (identical(_inFlight, future)) {
+            _inFlight = null;
+          }
+          if (_resyncRequested && _started) {
+            final nextForce = _resyncForce;
+            final nextRequestFid = _resyncRequestFid;
+            _resyncRequested = false;
+            _resyncForce = false;
+            _resyncRequestFid = false;
+            unawaited(
+              syncCurrentDevice(
+                force: nextForce,
+                requestFidIfMissing: nextRequestFid,
+              ),
+            );
+          }
+        });
     _inFlight = future;
     return future;
   }
 
-  Future<bool> _syncInternal({required bool force}) async {
+  Future<bool> _syncInternal({
+    required bool force,
+    required bool requestFidIfMissing,
+  }) async {
     try {
       final session = await _sessionPort.currentSession();
       if (session == null || !session.isAuthenticated) {
         return false;
       }
 
-      final fid = _installationIdListenable.value?.trim();
+      var fid = _installationIdListenable.value?.trim();
+      if ((fid == null || fid.isEmpty) &&
+          requestFidIfMissing &&
+          !_requestingFid &&
+          onRequestFid != null) {
+        _requestingFid = true;
+        try {
+          await onRequestFid!();
+        } catch (_) {
+          // Kegagalan meminta FID saat offline/sementara akan dicoba lagi saat reconnect.
+        } finally {
+          _requestingFid = false;
+        }
+        fid = _installationIdListenable.value?.trim();
+      }
       if (fid == null || fid.isEmpty) {
         await _savePendingState(pendingSync: true);
         return false;

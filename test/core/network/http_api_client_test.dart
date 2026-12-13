@@ -146,7 +146,9 @@ void main() {
   test(
     'ServerConnectivityService menguji /health, bukan sekadar Wi-Fi',
     () async {
-      final fakeApi = FakeApiClient();
+      final fakeApi = FakeApiClient()
+        ..onRequest = (_, _) =>
+            const ApiResponse(statusCode: 200, data: {'status': 'ok'});
       final fakeConn = _FakeConnectivity([ConnectivityResult.wifi]);
       final service = ServerConnectivityService(
         apiClient: fakeApi,
@@ -160,7 +162,173 @@ void main() {
 
       fakeConn.results = [ConnectivityResult.none];
       expect(await service.isServerReachable(), isFalse);
+      await service.dispose();
       await fakeConn.dispose();
     },
   );
+
+  test('P2-15: ServerConnectivityService menolak captive portal 200 HTML dan JSON tanpa status ok', () async {
+    final session = FakeSessionPort();
+    var returnHtml = true;
+    final mockHttp = MockClient((req) async {
+      if (returnHtml) {
+        return http.Response('<html><body>Login WiFi</body></html>', 200);
+      }
+      return http.Response(jsonEncode({'portal': true}), 200);
+    });
+    final api = HttpApiClient(
+      baseUrl: 'https://api.example.test/api/v1',
+      sessionPort: session,
+      httpClient: mockHttp,
+    );
+    final fakeConn = _FakeConnectivity([ConnectivityResult.wifi]);
+    final service = ServerConnectivityService(
+      apiClient: api,
+      connectivity: fakeConn,
+    );
+
+    expect(await service.isServerReachable(), isFalse);
+    returnHtml = false;
+    expect(await service.isServerReachable(), isFalse);
+
+    await service.dispose();
+    await fakeConn.dispose();
+    await session.dispose();
+  });
+
+  test('P2-15: multiple subscriber reachabilityChanges berbagi 1 probe /health dan membuang hasil probe basi', () async {
+    final probeCompleter = Completer<ApiResponse>();
+    var probeCount = 0;
+    final api = _AsyncHealthApiClient(
+      onHealth: () {
+        probeCount++;
+        if (probeCount == 1) {
+          return Future.value(
+            const ApiResponse(statusCode: 200, data: {'status': 'ok'}),
+          );
+        }
+        return probeCompleter.future;
+      },
+    );
+    final fakeConn = _FakeConnectivity([ConnectivityResult.none]);
+    final service = ServerConnectivityService(
+      apiClient: api,
+      connectivity: fakeConn,
+    );
+
+    final eventsA = <bool>[];
+    final eventsB = <bool>[];
+    final subA = service.reachabilityChanges.listen(eventsA.add);
+    final subB = service.reachabilityChanges.listen(eventsB.add);
+
+    // Satu perubahan konektivitas hanya memicu tepat 1 probe /health meski ada 2 subscriber.
+    fakeConn.emit([ConnectivityResult.wifi]);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(probeCount, 1);
+    expect(eventsA, [true]);
+    expect(eventsB, [true]);
+
+    // Probe ke-2 lambat lalu jaringan terputus -> hasil basi true HARUS dibuang.
+    fakeConn.emit([ConnectivityResult.mobile]);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(probeCount, 2);
+
+    fakeConn.emit([ConnectivityResult.none]);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(eventsA, [true, false]);
+
+    probeCompleter.complete(
+      const ApiResponse(statusCode: 200, data: {'status': 'ok'}),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(eventsA, [true, false]);
+    expect(eventsB, [true, false]);
+    expect(service.lastKnownReachable, isFalse);
+
+    await subA.cancel();
+    await subB.cancel();
+    await service.dispose();
+    await fakeConn.dispose();
+  });
+
+  test('P2-16: HttpApiClient me-refresh sesi sebelum mengirim saat token null dan memetakan transientError ke NO_NETWORK', () async {
+    final session = _NullThenRefreshedSessionPort();
+    var httpCalls = 0;
+    final mockHttp = MockClient((req) async {
+      httpCalls++;
+      expect(req.headers['Authorization'], 'Bearer fresh-refreshed-tok');
+      return http.Response(jsonEncode({'ok': true}), 200);
+    });
+    final client = HttpApiClient(
+      baseUrl: 'https://api.example.test/api/v1',
+      sessionPort: session,
+      httpClient: mockHttp,
+    );
+
+    final res = await client.request('GET', '/reports/mine');
+    expect(res.statusCode, 200);
+    expect(session.refreshCalls, 1);
+    expect(httpCalls, 1);
+
+    // Jika token null dan refresh gagal sementara -> NO_NETWORK tanpa mengirim request tanpa auth.
+    final offlineSession = _NullThenRefreshedSessionPort(
+      refreshOutcome: RefreshOutcome.transientError,
+    );
+    var offlineHttpCalls = 0;
+    final offlineClient = HttpApiClient(
+      baseUrl: 'https://api.example.test/api/v1',
+      sessionPort: offlineSession,
+      httpClient: MockClient((_) async {
+        offlineHttpCalls++;
+        return http.Response('', 200);
+      }),
+    );
+    await expectLater(
+      offlineClient.request('POST', '/reports'),
+      throwsA(
+        isA<ApiFailure>()
+            .having((e) => e.code, 'code', 'NO_NETWORK')
+            .having((e) => e.isTransient, 'isTransient', isTrue),
+      ),
+    );
+    expect(offlineHttpCalls, 0);
+
+    await session.dispose();
+    await offlineSession.dispose();
+  });
+}
+
+class _AsyncHealthApiClient extends FakeApiClient {
+  _AsyncHealthApiClient({required this.onHealth});
+
+  final Future<ApiResponse> Function() onHealth;
+
+  @override
+  Future<ApiResponse> request(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Object? body,
+    Map<String, String>? headers,
+    bool auth = true,
+  }) async {
+    calls.add('$method $path');
+    return onHealth();
+  }
+}
+
+class _NullThenRefreshedSessionPort extends FakeSessionPort {
+  _NullThenRefreshedSessionPort({super.refreshOutcome = RefreshOutcome.valid})
+    : super(initialSession: TestFixtures.sessionUserA(), tokenValue: null);
+
+  int refreshCalls = 0;
+
+  @override
+  Future<RefreshOutcome> refreshSession() async {
+    refreshCalls++;
+    if (refreshOutcome == RefreshOutcome.valid) {
+      tokenValue = 'fresh-refreshed-tok';
+    }
+    return super.refreshSession();
+  }
 }

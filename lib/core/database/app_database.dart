@@ -52,18 +52,36 @@ class AppDatabase {
       final driver = factory ?? databaseFactory;
       final location =
           filePath ?? path.join(await driver.getDatabasesPath(), 'aspal.db');
-      return await driver.openDatabase(
-        location,
-        options: OpenDatabaseOptions(
-          version: _migrations.length,
-          singleInstance: singleInstance,
-          onConfigure: (db) async {
-            await db.rawQuery('PRAGMA busy_timeout = 5000');
-          },
-          onCreate: (db, version) => _migrate(db, 0, version),
-          onUpgrade: _migrate,
-        ),
-      );
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          return await driver.openDatabase(
+            location,
+            options: OpenDatabaseOptions(
+              version: _migrations.length,
+              singleInstance: singleInstance,
+              onConfigure: (db) async {
+                await db.rawQuery('PRAGMA busy_timeout = 1000');
+                if (location != inMemoryDatabasePath) {
+                  try {
+                    await db.rawQuery('PRAGMA journal_mode = WAL');
+                  } catch (_) {
+                    // Abaikan bila platform/driver tidak mendukung WAL.
+                  }
+                }
+              },
+              onCreate: (db, version) => _migrate(db, 0, version),
+              onUpgrade: _migrate,
+            ),
+          );
+        } on DatabaseException catch (error) {
+          final locked = error.toString().toLowerCase().contains('locked');
+          if (!locked || attempt == 2) rethrow;
+          await Future<void>.delayed(
+            Duration(milliseconds: 150 * (attempt + 1)),
+          );
+        }
+      }
+      throw StateError('Gagal membuka database SQLite.');
     } catch (_) {
       _connection = null;
       rethrow;

@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 import '../features/auth/auth_module.dart';
@@ -38,7 +37,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     // Ambil AuthController setelah initState selesai.
     // Aman untuk mengakses AuthScope di sini.
-    _authController = widget.controller ??
+    _authController =
+        widget.controller ??
         context.maybeAuthController ??
         AuthModule.controller;
 
@@ -46,8 +46,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     // Agar perubahan yang sedang diketik tidak tertimpa
     // ketika dependency berubah.
     if (!_isInitialized) {
-      final initialName =
-          _authController.currentUser?.displayName ?? '';
+      final initialName = _authController.currentUser?.displayName ?? '';
 
       _nameController.text = initialName;
 
@@ -93,14 +92,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
         Navigator.pop(context, true);
       } else {
-        final error = _authController.errorMessage ??
-            'Gagal memperbarui profil';
+        final error =
+            _authController.errorMessage ?? 'Gagal memperbarui profil';
 
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error),
-            backgroundColor: AppColors.danger,
-          ),
+          SnackBar(content: Text(error), backgroundColor: AppColors.danger),
         );
       }
     } catch (e) {
@@ -125,17 +121,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       appBar: AppBar(
         title: const Text(
           'Ubah Nama Profil',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-          ),
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
         backgroundColor: AppColors.surface,
         elevation: 0,
         foregroundColor: AppColors.text,
       ),
       body: SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: Form(
             key: _formKey,
@@ -156,11 +149,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  validator: (v) => Validators.minLength(
-                    v,
-                    2,
-                    fieldName: 'Nama Lengkap',
-                  ),
+                  validator: (v) =>
+                      Validators.minLength(v, 2, fieldName: 'Nama Lengkap'),
                 ),
 
                 const SizedBox(height: 24),

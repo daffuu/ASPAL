@@ -71,8 +71,7 @@ class HttpApiClient implements ApiClient {
         headers.keys.any((k) => k.toLowerCase() == 'authorization');
     return _executeWithRefresh(
       auth: auth && !hasExplicitAuth,
-      allowRefresh:
-          auth && !hasExplicitAuth && !path.endsWith('/auth/refresh'),
+      allowRefresh: auth && !hasExplicitAuth && !path.endsWith('/auth/refresh'),
       send: (token) async {
         final uri = _buildUri(path, query);
         final reqHeaders = <String, String>{
@@ -130,10 +129,45 @@ class HttpApiClient implements ApiClient {
     required bool allowRefresh,
     required Future<http.Response> Function(String? token) send,
   }) async {
-    final token = auth ? await _sessionPort.accessToken() : null;
+    var token = auth ? await _sessionPort.accessToken() : null;
+    var refreshedBeforeSend = false;
+
+    if (auth &&
+        token == null &&
+        allowRefresh &&
+        await _sessionPort.currentSession() != null) {
+      refreshedBeforeSend = true;
+      final outcome = await _sessionPort.refreshSession();
+      switch (outcome) {
+        case RefreshOutcome.valid:
+          token = await _sessionPort.accessToken();
+          if (token == null) {
+            throw const ApiFailure(
+              code: 'AUTH_EXPIRED',
+              message: 'Sesi login telah berakhir. Silakan login ulang.',
+              kind: ApiFailureKind.sessionExpired,
+              httpStatus: 401,
+            );
+          }
+        case RefreshOutcome.expired:
+          throw const ApiFailure(
+            code: 'AUTH_EXPIRED',
+            message: 'Sesi login telah berakhir. Silakan login ulang.',
+            kind: ApiFailureKind.sessionExpired,
+            httpStatus: 401,
+          );
+        case RefreshOutcome.transientError:
+          throw const ApiFailure(
+            code: 'NO_NETWORK',
+            message: 'Gagal memperbarui sesi karena kendala jaringan.',
+            kind: ApiFailureKind.transient,
+          );
+      }
+    }
+
     var response = await _sendSafe(() => send(token));
 
-    if (response.statusCode == 401 && allowRefresh) {
+    if (response.statusCode == 401 && allowRefresh && !refreshedBeforeSend) {
       final outcome = await _sessionPort.refreshSession();
       switch (outcome) {
         case RefreshOutcome.valid:
@@ -148,7 +182,7 @@ class HttpApiClient implements ApiClient {
           );
         case RefreshOutcome.transientError:
           throw const ApiFailure(
-            code: 'NETWORK_ERROR',
+            code: 'NO_NETWORK',
             message: 'Gagal memperbarui sesi karena kendala jaringan.',
             kind: ApiFailureKind.transient,
           );
@@ -269,4 +303,6 @@ class HttpApiClient implements ApiClient {
       httpStatus: response.statusCode,
     );
   }
+
+  void close() => _httpClient.close();
 }

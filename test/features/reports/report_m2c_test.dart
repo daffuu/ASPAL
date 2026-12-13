@@ -190,6 +190,62 @@ void main() {
     await quota.commitReservation(res2);
   });
 
+  test('ReportQuota membersihkan reservasi yatim melewati TTL dan kompatibel dengan tabel lama', () async {
+    var now = DateTime.utc(2026, 12, 13, 10, 0);
+    final quota = ReportQuota(db, now: () => now);
+
+    // Simulasi aplikasi crash setelah reserve() tanpa commit/release.
+    await quota.reserve('user-a', items: 100, bytes: 400_000_000);
+
+    // Sebelum TTL (4 menit), reservasi masih menahan kuota.
+    now = now.add(const Duration(minutes: 4));
+    final activeUsage = await quota.usage('user-a');
+    expect(activeUsage.itemCount, 100);
+    expect(activeUsage.byteCount, 400_000_000);
+    await expectLater(
+      quota.reserve('user-a', items: 1, bytes: 10),
+      throwsFormatException,
+    );
+
+    // Setelah melewati TTL (total 6 menit > 5 menit), usage() memangkas baris usang.
+    now = now.add(const Duration(minutes: 2));
+    final prunedUsage = await quota.usage('user-a');
+    expect(prunedUsage.itemCount, 0);
+    expect(prunedUsage.byteCount, 0);
+    final rawDb = await db.database;
+    expect(await rawDb.query('quota_reservations'), isEmpty);
+
+    // reserve() juga langsung memangkas reservasi usang tanpa perlu memanggil usage() dulu.
+    await quota.reserve('user-a', items: 100, bytes: 450_000_000);
+    now = now.add(const Duration(minutes: 6));
+    final freshId = await quota.reserve('user-a', items: 1, bytes: 1024);
+    final afterFresh = await quota.usage('user-a');
+    expect(afterFresh.itemCount, 1);
+    expect(afterFresh.byteCount, 1024);
+    await quota.releaseReservation(freshId);
+
+    // Kompatibilitas tabel lama tanpa kolom created_at (ALTER TABLE idempoten).
+    await rawDb.execute('DROP TABLE quota_reservations');
+    await rawDb.execute(
+      'CREATE TABLE quota_reservations (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, items INTEGER NOT NULL, bytes INTEGER NOT NULL)',
+    );
+    await rawDb.insert('quota_reservations', {
+      'id': 'legacy-orphan',
+      'user_id': 'user-a',
+      'items': 10,
+      'bytes': 5000,
+    });
+
+    final legacyActive = await quota.usage('user-a');
+    expect(legacyActive.itemCount, 10);
+    expect(legacyActive.byteCount, 5000);
+
+    now = now.add(const Duration(minutes: 6));
+    final legacyPruned = await quota.usage('user-a');
+    expect(legacyPruned.itemCount, 0);
+    expect(legacyPruned.byteCount, 0);
+  });
+
   test(
     'Retensi hanya menghapus foto asli setelah receipt dan tahan crash',
     () async {

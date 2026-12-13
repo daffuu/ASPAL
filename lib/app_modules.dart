@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:isolate';
+import 'dart:ui' show IsolateNameServer;
 
 import 'package:flutter/foundation.dart';
 
@@ -88,6 +90,33 @@ class AppModules {
   static String _apiBaseUrl = kApiBaseUrl;
   static bool _useMockMode = kUseMockBackend;
   static AppDatabase _database = AppDatabase.instance;
+  static Future<void>? _backgroundWorkInFlight;
+  static String? _backgroundUserId;
+  static const String _foregroundPortName = 'aspal_foreground_ui_alive';
+  static ReceivePort? _foregroundPort;
+
+  /// Menandai isolate UI foreground sedang aktif agar WorkManager dalam proses
+  /// Android yang sama tidak membuka koneksi SQLite paralel dan memicu deadlock.
+  static void markForegroundActive() {
+    if (kIsWeb) return;
+    _foregroundPort?.close();
+    final port = ReceivePort();
+    IsolateNameServer.removePortNameMapping(_foregroundPortName);
+    IsolateNameServer.registerPortWithName(port.sendPort, _foregroundPortName);
+    _foregroundPort = port;
+  }
+
+  /// Melepas penanda foreground saat aplikasi berpindah ke latar belakang/ditutup.
+  static void markForegroundInactive() {
+    if (kIsWeb) return;
+    IsolateNameServer.removePortNameMapping(_foregroundPortName);
+    _foregroundPort?.close();
+    _foregroundPort = null;
+  }
+
+  static bool get isForegroundActive =>
+      !kIsWeb &&
+      IsolateNameServer.lookupPortByName(_foregroundPortName) != null;
 
   static late NotificationService notifications;
   static final fcm = FcmNotificationService();
@@ -129,6 +158,7 @@ class AppModules {
     String? baseUrl,
     bool? useMock,
     bool forBackground = false,
+    Future<void> Function()? onRequestFid,
   }) {
     if (_initialized && !forBackground) return;
 
@@ -145,7 +175,8 @@ class AppModules {
     notificationPort = LocalNotificationPortAdapter(
       notifications,
       dedupStore: supportsMobileLocalStorage ? notificationDedup : null,
-      userIdProvider: () => AuthModule.controller.currentUser?.userId,
+      userIdProvider: () =>
+          AuthModule.controller.currentUser?.userId ?? _backgroundUserId,
     );
 
     final deferredSession = _DeferredSessionPort();
@@ -164,6 +195,7 @@ class AppModules {
       deviceIdProvider: readDeviceId,
       installationIdListenable: fcm.installationId,
       openDatabase: () => _database.database,
+      onRequestFid: onRequestFid,
     );
 
     // Inisialisasi AuthModule dengan ApiClient nyata (kecuali ASPAL_USE_MOCK=true eksplisit).
@@ -171,10 +203,12 @@ class AppModules {
       apiClient: _useMockMode ? null : apiClient,
       useMockRemote: _useMockMode,
       syncPort: deferredSync,
-      onBeforeRemoteLogout: _useMockMode
-          ? null
-          : (_, accessToken) =>
-                deviceRegistration.deactivateOnLogout(accessToken: accessToken),
+      onBeforeRemoteLogout: (_, accessToken) async {
+        unawaited(notifications.cancelAll());
+        if (!_useMockMode) {
+          await deviceRegistration.deactivateOnLogout(accessToken: accessToken);
+        }
+      },
     );
 
     reports = ReportsModule(
@@ -262,9 +296,11 @@ class AppModules {
     }
   }
 
-  /// Membatalkan tugas latar belakang WorkManager (dipanggil saat logout).
+  /// Membatalkan tugas latar belakang WorkManager dan notifikasi lokal (dipanggil saat logout).
   static Future<void> cancelBackgroundTasks() async {
-    if (!supportsWorkManager || !_initialized) return;
+    if (!_initialized) return;
+    unawaited(notifications.cancelAll());
+    if (!supportsWorkManager) return;
     try {
       await backgroundWorker.cancelAll();
     } catch (_) {
@@ -273,28 +309,72 @@ class AppModules {
   }
 
   /// Entry point isolate WorkManager untuk sinkronisasi latar belakang & cek update FR-28.
-  static Future<void> runBackgroundWork() async {
+  ///
+  /// Dijaga single-flight agar tugas periodik (`aspal_periodic_sync`) dan one-off
+  /// (`aspal_oneoff_sync`) yang tumpang tindih tidak menimpa atau menutup koneksi
+  /// database milik satu sama lain, serta memastikan notifikasi batch FR-16 terkirim.
+  static Future<void> runBackgroundWork() {
+    if (isForegroundActive) {
+      return Future<void>.value();
+    }
+    final active = _backgroundWorkInFlight;
+    if (active != null) return active;
+
+    final future = _runBackgroundWorkInternal().whenComplete(() {
+      _backgroundWorkInFlight = null;
+    });
+    _backgroundWorkInFlight = future;
+    return future;
+  }
+
+  static Future<void> _runBackgroundWorkInternal() async {
     init(forBackground: true);
+    final bgDb = _database;
+    final bgSyncEngine = syncEngine;
+    final bgSyncOrchestrator = syncOrchestrator;
+    final bgConnectivity = connectivity;
+    final bgApiClient = apiClient;
+    final bgFollowupScheduler = followupUpdateScheduler;
+    final bgNotifications = notifications;
+    final bgDeviceRegistration = deviceRegistration;
+    final bgAuthController = AuthModule.controller;
+    final bgAuthRepo = AuthModule.repository;
     try {
       if (_useMockMode) return;
-      await notifications.initialize();
+      await bgNotifications.initialize();
       final session = await AuthModule.sessionPort.currentSession();
       if (session == null || !session.isAuthenticated) return;
-      if (!await connectivity.isServerReachable()) return;
+      _backgroundUserId = session.userId;
+      if (!await bgConnectivity.isServerReachable()) return;
 
+      bgSyncOrchestrator.start(enableTriggers: false);
       try {
-        await syncEngine.trigger(session.userId);
+        await bgSyncEngine.trigger(session.userId);
+        await bgSyncOrchestrator.drainNotifications();
       } catch (_) {
         // Isolasi error antar tugas latar belakang (M3-E).
       }
 
       try {
-        await followupUpdateScheduler.runCheck();
+        await bgFollowupScheduler.runCheck();
       } catch (_) {
         // Isolasi error pemeriksaan tindak lanjut.
       }
     } finally {
-      await _database.close();
+      _backgroundUserId = null;
+      _initialized = false;
+      bgFollowupScheduler.stop();
+      await bgSyncOrchestrator.dispose();
+      await bgSyncEngine.dispose();
+      await bgConnectivity.dispose();
+      await bgDeviceRegistration.dispose();
+      bgApiClient.close();
+      bgAuthController.dispose();
+      if (bgAuthRepo is AuthRepositoryImpl) {
+        await bgAuthRepo.dispose();
+      }
+      AuthModule.reset();
+      await bgDb.close();
     }
   }
 }

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:aspal/core/contracts/contracts.dart';
@@ -11,12 +13,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_ports.dart';
 
+const String _kPixelPngBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC';
+
 class _MemoryTiles extends TileProvider {
-  final _image = MemoryImage(
-    base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC',
-    ),
-  );
+  final _image = MemoryImage(base64Decode(_kPixelPngBase64));
 
   @override
   ImageProvider getImage(TileCoordinates coordinates, TileLayer options) =>
@@ -205,6 +206,31 @@ class _CountingHistoryPort extends FakeHistoryPort {
       throw err;
     }
     return nextCursor;
+  }
+}
+
+class _MutableHistoryPort implements HistoryPort {
+  _MutableHistoryPort(this.kind, [List<HistoryItem>? initial])
+    : items = List<HistoryItem>.from(initial ?? const []);
+
+  @override
+  final SyncKind kind;
+
+  final List<HistoryItem> items;
+
+  @override
+  Future<List<HistoryItem>> listLocal(String userId, {Object? filter}) async =>
+      List.unmodifiable(items);
+
+  @override
+  Future<String?> restorePage(String userId, {String? cursor}) async => null;
+
+  @override
+  Future<HistoryItem?> getDetail(String clientUuid) async {
+    for (final item in items) {
+      if (item.clientUuid == clientUuid) return item;
+    }
+    return null;
   }
 }
 
@@ -406,6 +432,86 @@ void main() {
 
       expect(find.text('Lubang'), findsOneWidget);
     });
+
+    testWidgets(
+      'ignores stale slower filter response when a newer filter finishes first',
+      (tester) async {
+        final timelineRepo = _FakeTimelineRepository();
+        final followupRepo = _FakeFollowupRepository();
+        final slowLubang = Completer<TimelinePage>();
+
+        final postAll = _samplePost(
+          id: 'srv-all',
+          category: 'Amblas',
+          regionName: 'Jl. Awal Semua',
+        );
+        final postLubangStale = _samplePost(
+          id: 'srv-lubang',
+          category: 'Lubang',
+          regionName: 'Jl. Lubang Lambat',
+        );
+        final postRetakFast = _samplePost(
+          id: 'srv-retak',
+          category: 'Retak',
+          regionName: 'Jl. Retak Cepat',
+        );
+
+        timelineRepo.onFetchTimeline = (filter, cursor, limit) {
+          if (filter.category == 'Lubang') {
+            return slowLubang.future;
+          }
+          if (filter.category == 'Retak') {
+            return Future.value(
+              TimelinePage(items: [postRetakFast], fromCache: false),
+            );
+          }
+          return Future.value(TimelinePage(items: [postAll], fromCache: false));
+        };
+
+        await tester.pumpWidget(
+          _wrapApp(
+            Scaffold(
+              body: TimelineTab(
+                timelineRepository: timelineRepo,
+                followupRepository: followupRepo,
+                tileProvider: _MemoryTiles(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Jl. Awal Semua'), findsOneWidget);
+
+        // Pilih filter pertama ("Lubang") yang responsnya lambat.
+        await tester.tap(
+          find.byKey(const ValueKey('timeline-filter-category')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lubang').last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        // Sebelum filter pertama selesai, ubah filter ke "Retak" yang langsung selesai.
+        await tester.tap(
+          find.byKey(const ValueKey('timeline-filter-category')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('Retak').last);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Jl. Retak Cepat'), findsOneWidget);
+
+        // Selesaikan respons lama filter "Lubang" -> harus diabaikan.
+        slowLubang.complete(
+          TimelinePage(items: [postLubangStale], fromCache: false),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Jl. Retak Cepat'), findsOneWidget);
+        expect(find.text('Jl. Lubang Lambat'), findsNothing);
+      },
+    );
   });
 
   group('FR-23 PublicReportDetailScreen', () {
@@ -502,6 +608,77 @@ void main() {
         await tester.tap(find.text('Tambah Tindak Lanjut'));
         await tester.pumpAndSettle();
         expect(find.byType(FollowupFormScreen), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'renders local thumbnail file via Image.file when offline (FR-19)',
+      (tester) async {
+        final tempDir = Directory.systemTemp.createTempSync('aspal_ui_thumb_');
+        addTearDown(() {
+          try {
+            if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+          } catch (_) {}
+        });
+        final thumbFile = File(
+          '${tempDir.path}${Platform.pathSeparator}local_report.thumb.photo',
+        );
+        thumbFile.writeAsBytesSync(base64Decode(_kPixelPngBase64), flush: true);
+
+        final timelineRepo = _FakeTimelineRepository();
+        final followupRepo = _FakeFollowupRepository();
+        final base = _samplePost(id: 'srv-offline-thumb');
+        final postWithThumb = FeedPost(
+          serverReportId: base.serverReportId,
+          userId: base.userId,
+          displayName: base.displayName,
+          category: base.category,
+          severity: base.severity,
+          description: base.description,
+          regionName: base.regionName,
+          latitude: base.latitude,
+          longitude: base.longitude,
+          photoUrl: 'http://127.0.0.1:9999/unreachable.jpg',
+          thumbnailPath: thumbFile.path,
+          roadCondition: base.roadCondition,
+          followupCount: 0,
+          createdAt: base.createdAt,
+          cachedAt: base.cachedAt,
+        );
+
+        timelineRepo.onFetchDetail = (_) async => ReportPublicDetail(
+          post: postWithThumb,
+          followups: const [],
+          fromCache: true,
+          lastSyncedAt: base.cachedAt,
+        );
+
+        await tester.pumpWidget(
+          _wrapApp(
+            PublicReportDetailScreen(
+              serverReportId: 'srv-offline-thumb',
+              timelineRepository: timelineRepo,
+              followupRepository: followupRepo,
+              currentUserId: 'user-a',
+              tileProvider: _MemoryTiles(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final images = tester.widgetList<Image>(find.byType(Image));
+        final hasLocalThumb = images.any((img) {
+          final provider = img.image;
+          if (provider is FileImage) {
+            return provider.file.path == thumbFile.path;
+          }
+          if (provider is ResizeImage && provider.imageProvider is FileImage) {
+            return (provider.imageProvider as FileImage).file.path ==
+                thumbFile.path;
+          }
+          return false;
+        });
+        expect(hasLocalThumb, isTrue);
       },
     );
   });
@@ -661,6 +838,120 @@ void main() {
         expect(find.text('Hapus Tindak Lanjut'), findsNothing);
       },
     );
+
+    testWidgets(
+      'disables actions while picking photo, clears stale thumbnailPath, and discards replaced/cancelled unsaved temp photos',
+      (tester) async {
+        final followupRepo = _FakeFollowupRepository();
+        final discarded = <String>[];
+        final firstPick = Completer<Uint8List?>();
+        var pickCount = 0;
+
+        final existing = Followup(
+          followupId: 'fu-thumb-edit',
+          serverReportId: 'srv-1',
+          userId: 'user-a',
+          content: const FollowupContent(
+            roadCondition: RoadCondition.masihRusak,
+            photoLocalPath: '/saved/original.photo',
+            thumbnailPath: '/saved/old-thumb.photo',
+            photoSizeBytes: 128,
+          ),
+          syncStatus: SyncStatus.draft,
+          createdAt: DateTime.utc(2026, 12, 12, 8, 0),
+          updatedAt: DateTime.utc(2026, 12, 12, 8, 0),
+        );
+        followupRepo.items[existing.followupId] = existing;
+
+        await tester.pumpWidget(
+          _wrapApp(
+            FollowupFormScreen(
+              serverReportId: 'srv-1',
+              followupRepository: followupRepo,
+              initialFollowup: existing,
+              discardPhoto: (p) async => discarded.add(p),
+              pickPhotoBytes: (_) {
+                pickCount++;
+                if (pickCount == 1) return firstPick.future;
+                return Future.value(Uint8List.fromList([5, 6, 7, 8]));
+              },
+            ),
+          ),
+        );
+
+        // PopScope aktif melindungi form saat menyimpan.
+        expect(find.byType(PopScope), findsOneWidget);
+
+        // Mulai pilih foto #1 -> tombol simpan & kirim harus nonaktif selama picking.
+        await tester.ensureVisible(find.text('Galeri'));
+        await tester.tap(find.text('Galeri'));
+        await tester.pump();
+
+        final submitDuringPick = tester.widget<ButtonStyleButton>(
+          find
+              .ancestor(
+                of: find.text('Kirim Tindak Lanjut'),
+                matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+              )
+              .first,
+        );
+        final draftDuringPick = tester.widget<ButtonStyleButton>(
+          find
+              .ancestor(
+                of: find.text('Simpan Draft'),
+                matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+              )
+              .first,
+        );
+        expect(submitDuringPick.onPressed, isNull);
+        expect(draftDuringPick.onPressed, isNull);
+
+        // Selesaikan pilih foto #1, lalu ganti dengan foto #2 -> foto #1 harus dibersihkan.
+        firstPick.complete(Uint8List.fromList([1, 2, 3, 4]));
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('Galeri'));
+        await tester.tap(find.text('Galeri'));
+        await tester.pumpAndSettle();
+
+        expect(discarded, equals(['/tmp/followup-photo-1.jpg']));
+
+        // Simpan draft -> thumbnailPath lama harus dibersihkan menjadi null dan foto #2 tidak dibuang.
+        await tester.ensureVisible(find.text('Simpan Draft'));
+        await tester.tap(find.text('Simpan Draft'));
+        await tester.pumpAndSettle();
+
+        expect(followupRepo.updated, hasLength(1));
+        expect(followupRepo.updated.single.content.thumbnailPath, isNull);
+        expect(
+          followupRepo.updated.single.content.photoLocalPath,
+          '/tmp/followup-photo-2.jpg',
+        );
+
+        // Buka form baru, pilih foto #3 lalu keluar tanpa menyimpan -> foto #3 harus dibuang saat dispose.
+        await tester.pumpWidget(
+          _wrapApp(
+            FollowupFormScreen(
+              key: const ValueKey('form-cancel-cleanup'),
+              serverReportId: 'srv-1',
+              followupRepository: followupRepo,
+              discardPhoto: (p) async => discarded.add(p),
+              pickPhotoBytes: (_) async => Uint8List.fromList([9, 9, 9]),
+            ),
+          ),
+        );
+        await tester.ensureVisible(find.text('Galeri'));
+        await tester.tap(find.text('Galeri'));
+        await tester.pumpAndSettle();
+
+        await tester.pumpWidget(_wrapApp(const SizedBox.shrink()));
+        await tester.pumpAndSettle();
+        expect(
+          discarded,
+          equals(['/tmp/followup-photo-1.jpg', '/tmp/followup-photo-3.jpg']),
+        );
+      },
+    );
   });
 
   group('M4-D CombinedHistoryScreen', () {
@@ -794,6 +1085,117 @@ void main() {
         expect(reportHistory.restoreCalls, equals(1));
         expect(find.text('Tindak Lanjut · Sudah Diperbaiki'), findsOneWidget);
         expect(find.byType(ErrorBanner), findsOneWidget);
+
+        await session.dispose();
+        await sync.dispose();
+      },
+    );
+
+    testWidgets(
+      'retains DRAFT count after QueueState(0,0,0), updates after failed item removal, and reloads on MENGIRIM transition',
+      (tester) async {
+        final session = FakeSessionPort(
+          initialSession: SessionSnapshot(
+            userId: 'user-a',
+            accessTokenExpiresAt: DateTime.utc(2026, 12, 12, 10, 0),
+            offlineSessionExpiresAt: DateTime.utc(2027, 1, 10, 10, 0),
+            sessionGeneration: 1,
+          ),
+        );
+        final sync = FakeSyncPort();
+        final accountPort = FakeAccountDataPort()..unsentByUser['user-a'] = 2;
+
+        final reportHistory = _MutableHistoryPort(SyncKind.report, [
+          HistoryItem(
+            kind: SyncKind.report,
+            clientUuid: 'rep-draft-1',
+            syncStatus: SyncStatus.draft,
+            timestamp: DateTime.utc(2026, 12, 12, 9, 30),
+            title: 'Draft Lubang',
+          ),
+          HistoryItem(
+            kind: SyncKind.report,
+            clientUuid: 'rep-fail-1',
+            syncStatus: SyncStatus.gagalTerkirim,
+            timestamp: DateTime.utc(2026, 12, 12, 9, 0),
+            title: 'Laporan Gagal',
+            subtitle: 'Timeout server',
+          ),
+        ]);
+        final followupHistory = _MutableHistoryPort(SyncKind.followup);
+
+        final service = CombinedHistoryService(
+          reportHistory: reportHistory,
+          followupHistory: followupHistory,
+          session: session,
+          sync: sync,
+          accountDataPorts: [accountPort],
+        );
+
+        await tester.pumpWidget(
+          _wrapApp(
+            Scaffold(
+              body: CombinedHistoryScreen(service: service, active: true),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('2 belum terkirim'), findsOneWidget);
+
+        // Emit QueueState(0,0,0) -> DRAFT lokal harus tetap terhitung!
+        sync.emitState(
+          const QueueState(pendingCount: 0, sendingCount: 0, failedCount: 0),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('1 belum terkirim'), findsOneWidget);
+
+        // Emit QueueState(0,0,1) -> 1 draft + 1 gagal = 2 belum terkirim.
+        sync.emitState(
+          const QueueState(pendingCount: 0, sendingCount: 0, failedCount: 1),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('2 belum terkirim'), findsOneWidget);
+
+        // Hapus item GAGAL_TERKIRIM lalu reload layar (tab diaktifkan ulang) -> counter turun ke 1!
+        reportHistory.items.removeWhere((i) => i.clientUuid == 'rep-fail-1');
+        accountPort.unsentByUser['user-a'] = 1;
+
+        await tester.pumpWidget(
+          _wrapApp(
+            Scaffold(
+              body: CombinedHistoryScreen(service: service, active: false),
+            ),
+          ),
+        );
+        await tester.pumpWidget(
+          _wrapApp(
+            Scaffold(
+              body: CombinedHistoryScreen(service: service, active: true),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('1 belum terkirim'), findsOneWidget);
+
+        // Transisi sendingCount 0 -> 1 harus memuat ulang daftar sehingga status MENGIRIM tampil.
+        reportHistory.items.add(
+          HistoryItem(
+            kind: SyncKind.report,
+            clientUuid: 'rep-sending-1',
+            syncStatus: SyncStatus.mengirim,
+            timestamp: DateTime.utc(2026, 12, 12, 9, 45),
+            title: 'Sedang Diunggah',
+          ),
+        );
+        accountPort.unsentByUser['user-a'] = 2;
+        sync.emitState(
+          const QueueState(pendingCount: 0, sendingCount: 1, failedCount: 0),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Sedang Diunggah'), findsOneWidget);
+        expect(find.text('MENGIRIM'), findsOneWidget);
+        expect(find.text('2 belum terkirim'), findsOneWidget);
 
         await session.dispose();
         await sync.dispose();

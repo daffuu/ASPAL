@@ -12,7 +12,9 @@ final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppModules.markForegroundActive();
   AppModules.init();
+  AppModules.deviceRegistration.onRequestFid = _startFcm;
 
   // Inisialisasi notifikasi lokal & izin Android 13+ (non-blocking).
   unawaited(
@@ -50,13 +52,13 @@ final notificationRouter = ReportNotificationRouter(
       : null,
   currentUserIdProvider: () => AuthModule.controller.currentUser?.userId,
   isAuthenticatedProvider: () => AuthModule.controller.isAuthenticated,
+  isAuthInitializingProvider: () => AuthModule.controller.isInitializingAuth,
 );
-void startFcm() => unawaited(
-  AppModules.fcm.start(
-    foreground: notificationRouter.foreground,
-    opened: notificationRouter.opened,
-  ),
+Future<void> _startFcm() => AppModules.fcm.start(
+  foreground: notificationRouter.foreground,
+  opened: notificationRouter.opened,
 );
+void startFcm() => unawaited(_startFcm());
 
 class AspalApp extends StatefulWidget {
   const AspalApp({super.key});
@@ -81,6 +83,7 @@ class _AspalAppState extends State<AspalApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    AppModules.markForegroundInactive();
     AuthModule.controller.removeListener(_onAuthChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -89,8 +92,9 @@ class _AspalAppState extends State<AspalApp> with WidgetsBindingObserver {
   void _onAuthChanged() {
     final controller = AuthModule.controller;
     final user = controller.currentUser?.userId;
-    if (_previousUser != null &&
-        (user != _previousUser || !controller.isAuthenticated)) {
+    if ((_previousUser != null &&
+            (user != _previousUser || !controller.isAuthenticated)) ||
+        (!controller.isAuthenticated && !controller.isInitializingAuth)) {
       notificationRouter.sessionEnded();
     }
     _previousUser = user;
@@ -127,13 +131,22 @@ class _AspalAppState extends State<AspalApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) startFcm();
-    if (state == AppLifecycleState.resumed &&
-        AuthModule.controller.isAuthenticated) {
-      AppModules.syncOrchestrator.scheduleTrigger();
-      if (!AppModules.useMockMode) {
-        unawaited(AppModules.followupUpdateScheduler.runCheck());
-      }
+    if (state == AppLifecycleState.resumed) {
+      AppModules.markForegroundActive();
+      startFcm();
+      unawaited(_handleAppResumed());
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      AppModules.markForegroundInactive();
+    }
+  }
+
+  Future<void> _handleAppResumed() async {
+    await AuthModule.controller.verifySessionOnResume();
+    if (!mounted || !AuthModule.controller.isAuthenticated) return;
+    AppModules.syncOrchestrator.scheduleTrigger();
+    if (!AppModules.useMockMode) {
+      unawaited(AppModules.followupUpdateScheduler.runCheck());
     }
   }
 

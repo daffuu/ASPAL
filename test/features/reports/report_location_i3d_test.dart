@@ -1047,6 +1047,182 @@ void main() {
     );
 
     testWidgets(
+      'pemilih lokasi tidak overflow saat viewport sempit dengan keyboard, banner offline, dan input manual terbuka',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 640);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final errors = <FlutterErrorDetails>[];
+        final previousOnError = FlutterError.onError;
+        FlutterError.onError = (details) {
+          errors.add(details);
+        };
+        try {
+          PickedLocationResult? pickedResult;
+          final offlineTiles = NetworkTileProvider(
+            httpClient: MockClient(
+              (_) async => throw const SocketException('Offline tile test'),
+            ),
+          );
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: ElevatedButton(
+                    onPressed: () async {
+                      pickedResult = await Navigator.push<PickedLocationResult>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (routeContext) => MediaQuery(
+                            data: MediaQuery.of(routeContext).copyWith(
+                              viewInsets: const EdgeInsets.only(bottom: 300),
+                            ),
+                            child: ReportLocationPickerScreen(
+                              initialLatitude: -0.9471,
+                              initialLongitude: 100.3543,
+                              initialGpsSource: ReportGpsSource.exif,
+                              tileProvider: offlineTiles,
+                              onRequestCurrentGps: () async =>
+                                  (location: null, warning: 'offline'),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('Buka Peta Sempit'),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          await tester.tap(find.text('Buka Peta Sempit'));
+          await tester.pumpAndSettle();
+
+          expect(
+            find.textContaining('Peta dasar tidak tersedia saat offline'),
+            findsOneWidget,
+          );
+
+          final toggleManual = find.text('Input Koordinat Manual');
+          await tester.ensureVisible(toggleManual);
+          await tester.tap(toggleManual);
+          await tester.pumpAndSettle();
+
+          expect(
+            find.byKey(const ValueKey('picker-manual-lat')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('picker-manual-lng')),
+            findsOneWidget,
+          );
+          expect(errors, isEmpty);
+
+          final confirmBtn = find.byKey(
+            const ValueKey('picker-confirm-location'),
+          );
+          await tester.ensureVisible(confirmBtn);
+          await tester.pumpAndSettle();
+          await tester.tap(confirmBtn);
+          await tester.pumpAndSettle();
+
+          expect(errors, isEmpty);
+          expect(pickedResult, isNotNull);
+          expect(pickedResult!.confirmed, isTrue);
+          expect(pickedResult!.latitude, closeTo(-0.9471, 0.0001));
+          expect(pickedResult!.longitude, closeTo(100.3543, 0.0001));
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
+      },
+    );
+
+    testWidgets(
+      'menutup panel input manual tanpa menekan Terapkan tetap menerapkan koordinat saat Konfirmasi Lokasi',
+      (tester) async {
+        configureLargeViewport(tester);
+        PickedLocationResult? pickedResult;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () async {
+                    pickedResult = await Navigator.push<PickedLocationResult>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ReportLocationPickerScreen(
+                          initialLatitude: -0.9471,
+                          initialLongitude: 100.3543,
+                          initialGpsSource: ReportGpsSource.exif,
+                          tileProvider: MemoryTiles(),
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Buka Peta Manual'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Buka Peta Manual'));
+        await tester.pumpAndSettle();
+
+        // 1. Input manual invalid lalu tutup panel -> Konfirmasi Lokasi tidak boleh memakai koordinat lama.
+        await tester.tap(find.text('Input Koordinat Manual'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('picker-manual-lat')),
+          '999',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Input Koordinat Manual'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('picker-manual-lat')), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('picker-confirm-location')));
+        await tester.pumpAndSettle();
+        expect(pickedResult, isNull);
+        expect(find.byKey(const ValueKey('picker-manual-lat')), findsOneWidget);
+        expect(
+          find.textContaining('Latitude harus berupa angka'),
+          findsOneWidget,
+        );
+
+        // 2. Perbaiki ke koordinat valid, tutup panel manual tanpa Terapkan, lalu Konfirmasi Lokasi.
+        await tester.enterText(
+          find.byKey(const ValueKey('picker-manual-lat')),
+          '-0.955500',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('picker-manual-lng')),
+          '100.366600',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Input Koordinat Manual'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('picker-manual-lat')), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('picker-confirm-location')));
+        await tester.pumpAndSettle();
+
+        expect(pickedResult, isNotNull);
+        expect(pickedResult!.confirmed, isTrue);
+        expect(pickedResult!.gpsSource, ReportGpsSource.manual);
+        expect(pickedResult!.gpsAccuracy, isNull);
+        expect(pickedResult!.latitude, closeTo(-0.9555, 0.0001));
+        expect(pickedResult!.longitude, closeTo(100.3666, 0.0001));
+      },
+    );
+
+    testWidgets(
       'kamera mengunci GPS, mendukung konfirmasi & ambil ulang GPS (reset konfirmasi)',
       (tester) async {
         configureLargeViewport(tester);

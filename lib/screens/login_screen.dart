@@ -51,7 +51,11 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = false);
 
     if (success) {
-      Navigator.pushReplacementNamed(context, AppRoutes.home);
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        AppRoutes.home,
+        (route) => false,
+      );
     } else {
       final error = controller.errorMessage ?? 'Email atau password salah';
       ScaffoldMessenger.of(context).showSnackBar(
@@ -207,8 +211,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 20),
                         const _OrDivider(),
                         const SizedBox(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             const Text(
                               'Belum punya akun? ',

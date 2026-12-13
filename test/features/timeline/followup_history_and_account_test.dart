@@ -19,6 +19,34 @@ import '../../support/fake_ports.dart';
 import '../../support/test_fixtures.dart';
 import 'timeline_test_db.dart';
 
+class _OrderRecordingSyncPort extends FakeSyncPort {
+  final List<String> events = [];
+
+  @override
+  Future<void> pauseAndDrain(String userId) async {
+    events.add('pause:$userId');
+    await super.pauseAndDrain(userId);
+  }
+
+  @override
+  Future<void> retry(SyncKind kind, String clientUuid) async {
+    events.add('retry:${kind.name}:$clientUuid');
+    await super.retry(kind, clientUuid);
+  }
+
+  @override
+  Future<void> resume(String userId) async {
+    events.add('resume:$userId');
+    await super.resume(userId);
+  }
+
+  @override
+  Future<void> trigger(String userId) async {
+    events.add('trigger:$userId');
+    await super.trigger(userId);
+  }
+}
+
 Followup _followup(
   String id, {
   required String userId,
@@ -427,6 +455,44 @@ void main() {
 
         await session.signOut();
         await expectLater(service.listCombined(), throwsStateError);
+      });
+
+      test('retryItems requeues all selected failed items before triggering a single batch sync', () async {
+        final orderedSync = _OrderRecordingSyncPort();
+        addTearDown(orderedSync.dispose);
+        final service = CombinedHistoryService(
+          reportHistory: FakeHistoryPort(SyncKind.report),
+          followupHistory: historyAdapter,
+          session: session,
+          sync: orderedSync,
+          accountDataPorts: [accountAdapter],
+        );
+
+        final selected = [
+          HistoryItem(
+            kind: SyncKind.report,
+            clientUuid: 'rpt-fail-1',
+            syncStatus: SyncStatus.gagalTerkirim,
+            timestamp: TestFixtures.baseTime,
+          ),
+          HistoryItem(
+            kind: SyncKind.followup,
+            clientUuid: 'fu-fail-2',
+            syncStatus: SyncStatus.gagalTerkirim,
+            timestamp: TestFixtures.baseTime,
+          ),
+        ];
+
+        await service.retryItems(selected);
+
+        expect(orderedSync.events, [
+          'pause:${TestFixtures.userBId}',
+          'retry:report:rpt-fail-1',
+          'retry:followup:fu-fail-2',
+          'resume:${TestFixtures.userBId}',
+          'trigger:${TestFixtures.userBId}',
+        ]);
+        expect(orderedSync.pausedUsers, isEmpty);
       });
     },
   );

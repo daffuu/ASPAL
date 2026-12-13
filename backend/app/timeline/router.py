@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import threading
 from datetime import UTC, datetime
 from typing import Annotated, Literal
@@ -25,11 +26,13 @@ from app.modules.notifications.outbox_worker import enqueue_followup_notificatio
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
 from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["timeline", "followups"])
 
 VALID_CONDITIONS = {"MASIH_RUSAK", "SEDANG_DIPERBAIKI", "SUDAH_DIPERBAIKI"}
@@ -45,8 +48,20 @@ class FollowupUploadData(BaseModel):
     followup_id: UUID
     server_report_id: str | None = None
     road_condition: Literal["MASIH_RUSAK", "SEDANG_DIPERBAIKI", "SUDAH_DIPERBAIKI"]
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=10000)
     created_at: datetime | None = None
+
+    @field_validator("created_at")
+    @classmethod
+    def validate_created_at_year(cls, value: datetime | None) -> datetime | None:
+        if value is not None:
+            try:
+                dt_utc = value.astimezone(UTC) if value.tzinfo else value
+            except OverflowError as exc:
+                raise ValueError("created_at berada di luar rentang yang didukung.") from exc
+            if not (1970 <= dt_utc.year <= 9999):
+                raise ValueError("Tahun created_at harus antara 1970 dan 9999.")
+        return value
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
@@ -524,15 +539,24 @@ def create_followup(
                     created_at=now,
                 )
             )
-            enqueue_followup_notifications(
-                db,
-                event_id=event_id,
-                recipient_user_id=parent.user_id,
-                server_report_id=parent.server_report_id,
-                server_followup_id=followup.server_followup_id,
-                road_condition=followup.road_condition,
-                now=now,
-            )
+            db.flush()
+            try:
+                with db.begin_nested():
+                    enqueue_followup_notifications(
+                        db,
+                        event_id=event_id,
+                        recipient_user_id=parent.user_id,
+                        server_report_id=parent.server_report_id,
+                        server_followup_id=followup.server_followup_id,
+                        road_condition=followup.road_condition,
+                        now=now,
+                    )
+                    db.flush()
+            except Exception as exc:
+                logger.warning(
+                    "Gagal memasukkan notifikasi tindak lanjut ke outbox: %s",
+                    type(exc).__name__,
+                )
         db.flush()
         db.refresh(followup)
         media = _entity_media_map(
@@ -557,13 +581,13 @@ def delete_followup(
     db: Annotated[Session, Depends(get_db)],
     storage: Annotated[PrivateMedia, Depends(get_timeline_media)],
 ):
-    followup = db.get(FollowupTable, server_followup_id)
+    parent = db.get(ReportTable, report_id, with_for_update=True)
+    followup = db.get(FollowupTable, server_followup_id, with_for_update=True)
     if followup is None or followup.server_report_id != report_id:
         return _error(404, "FOLLOWUP_NOT_FOUND", "Tindak lanjut tidak ditemukan.")
     if followup.user_id != user.user_id:
         return _error(403, "FORBIDDEN", "Tidak diizinkan menghapus tindak lanjut milik pengguna lain.")
 
-    parent = db.get(ReportTable, report_id, with_for_update=True)
     media_rows = db.scalars(
         select(MediaAssetTable).where(
             MediaAssetTable.entity_id == server_followup_id,
@@ -571,14 +595,18 @@ def delete_followup(
         )
     ).all()
     keys_to_discard = [m.storage_key for m in media_rows]
-    for m in media_rows:
-        db.delete(m)
-    db.execute(delete(NotificationOutboxTable).where(NotificationOutboxTable.server_followup_id == server_followup_id))
-    db.execute(delete(FollowupEventTable).where(FollowupEventTable.server_followup_id == server_followup_id))
-    db.delete(followup)
-    db.flush()
-    new_condition = _recalculate_road_condition(db, parent) if parent is not None else "MASIH_RUSAK"
-    db.commit()
+    try:
+        for m in media_rows:
+            db.delete(m)
+        db.execute(delete(NotificationOutboxTable).where(NotificationOutboxTable.server_followup_id == server_followup_id))
+        db.execute(delete(FollowupEventTable).where(FollowupEventTable.server_followup_id == server_followup_id))
+        db.delete(followup)
+        db.flush()
+        new_condition = _recalculate_road_condition(db, parent) if parent is not None else "MASIH_RUSAK"
+        db.commit()
+    except StaleDataError:
+        db.rollback()
+        return _error(404, "FOLLOWUP_NOT_FOUND", "Tindak lanjut tidak ditemukan.")
 
     for key in keys_to_discard:
         storage.discard(key)
@@ -592,6 +620,19 @@ def list_my_combined_history(
     limit: int = Query(10, ge=1, le=10),
     cursor: str | None = None,
 ):
+    cursor_key: tuple[str, str] | None = None
+    if cursor:
+        parts = cursor.split("|", 1)
+        if len(parts) != 2:
+            return _error(422, "INVALID_CURSOR", "Cursor riwayat tidak valid.")
+        try:
+            datetime.fromisoformat(parts[0])
+        except ValueError:
+            return _error(422, "INVALID_CURSOR", "Cursor riwayat tidak valid.")
+        if not (parts[1].startswith("r:") or parts[1].startswith("f:")) or len(parts[1]) <= 2:
+            return _error(422, "INVALID_CURSOR", "Cursor riwayat tidak valid.")
+        cursor_key = (parts[0], parts[1])
+
     reports = db.scalars(
         select(ReportTable).where(ReportTable.user_id == user.user_id)
     ).all()
@@ -639,11 +680,7 @@ def list_my_combined_history(
 
     entries.sort(key=lambda pair: pair[0], reverse=True)
 
-    if cursor:
-        parts = cursor.split("|", 1)
-        if len(parts) != 2:
-            return _error(422, "INVALID_CURSOR", "Cursor riwayat tidak valid.")
-        cursor_key = (parts[0], parts[1])
+    if cursor_key is not None:
         entries = [pair for pair in entries if pair[0] < cursor_key]
 
     page = entries[:limit]

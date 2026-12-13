@@ -35,7 +35,6 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - media_data:/data/media
-      - ./secrets:/run/secrets:ro
     depends_on:
       mysql:
         condition: service_healthy

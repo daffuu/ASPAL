@@ -102,6 +102,55 @@ class CombinedHistoryService {
     await _sync.retry(kind, clientUuid);
   }
 
+  /// Mengantrekan ulang beberapa item gagal terpilih sekaligus lalu memicu satu
+  /// siklus sinkronisasi batch agar notifikasi batch tidak muncul N kali.
+  Future<void> retryItems(List<HistoryItem> items) async {
+    final userId = await _requireUserId();
+    if (items.isEmpty) return;
+    if (items.length == 1) {
+      final only = items.single;
+      await _sync.retry(only.kind, only.clientUuid);
+      return;
+    }
+
+    var requeuedAny = false;
+    Object? firstError;
+    StackTrace? firstStack;
+
+    await _sync.pauseAndDrain(userId);
+    try {
+      for (final item in items) {
+        try {
+          await _sync.retry(item.kind, item.clientUuid);
+          requeuedAny = true;
+        } catch (error, stack) {
+          firstError ??= error;
+          firstStack ??= stack;
+        }
+      }
+    } finally {
+      final current = await _session.currentSession();
+      if (current != null &&
+          current.isAuthenticated &&
+          current.userId == userId) {
+        await _sync.resume(userId);
+      }
+    }
+
+    if (requeuedAny) {
+      final current = await _session.currentSession();
+      if (current != null &&
+          current.isAuthenticated &&
+          current.userId == userId) {
+        await _sync.trigger(userId);
+      }
+    }
+
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStack!);
+    }
+  }
+
   /// Mengantrekan semua draf valid (laporan + tindak lanjut) lalu memicu sync.
   /// Mengembalikan jumlah draf yang belum lengkap dan dibiarkan tetap DRAFT.
   Future<int> triggerSyncAll() async {
@@ -121,6 +170,10 @@ class CombinedHistoryService {
 
   Future<int> countTotalUnsent() async {
     final userId = await _requireUserId();
+    if (_accountDataPorts.isEmpty) {
+      final all = await listCombined();
+      return all.where((item) => item.syncStatus != SyncStatus.terkirim).length;
+    }
     var total = 0;
     for (final port in _accountDataPorts) {
       total += await port.countUnsent(userId);

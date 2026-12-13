@@ -41,7 +41,7 @@ class AuthService:
         self._now_fn = now_fn
 
     def _now(self) -> datetime:
-        return ensure_utc(self._now_fn())
+        return ensure_utc(self._now_fn()).replace(microsecond=0)
 
     @staticmethod
     def _to_user_profile(user: UserTable) -> UserProfileResponse:

@@ -223,6 +223,9 @@ class FollowupRepositoryImpl implements FollowupRepository {
     return (path: file.path, sizeBytes: prepared.length);
   }
 
+  /// Menghapus foto sementara milik aplikasi yang belum tersimpan ke SQLite.
+  Future<void> discardUnsavedPhoto(String path) => _photos.discard(path);
+
   @override
   Future<QuotaUsage> getUnsentUsage(String userId) async {
     final unsent = await _local.listUnsent(userId);

@@ -3,7 +3,7 @@
 .venv
 private-media
 secrets
-*firebase-adminsdk*.json
-firebase-service-account*.json
+**/*firebase-adminsdk*.json
+**/firebase-service-account*.json
 __pycache__
 .pytest_cache

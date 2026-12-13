@@ -163,6 +163,7 @@ class TimelinePhoto extends StatelessWidget {
     this.height = 180,
     this.borderRadius = 12,
     this.compact = false,
+    this.preferRemoteOverThumbnail = false,
   });
 
   final String? localPath;
@@ -173,6 +174,7 @@ class TimelinePhoto extends StatelessWidget {
   final double height;
   final double borderRadius;
   final bool compact;
+  final bool preferRemoteOverThumbnail;
 
   @override
   Widget build(BuildContext context) {
@@ -205,6 +207,7 @@ class TimelinePhoto extends StatelessWidget {
         url,
         fit: BoxFit.cover,
         headers: authHeaders,
+        cacheWidth: compact ? 200 : 960,
         errorBuilder: (_, error, stack) => fallback,
         loadingBuilder: (_, child, progress) =>
             progress == null ? child : Container(color: AppColors.surfaceDim),
@@ -214,18 +217,22 @@ class TimelinePhoto extends StatelessWidget {
     Widget fileOr(String? path, Widget fallback) {
       final trimmed = path?.trim();
       if (trimmed == null || trimmed.isEmpty) return fallback;
+      final file = File(trimmed);
+      if (!file.existsSync()) return fallback;
       return Image.file(
-        File(trimmed),
+        file,
         fit: BoxFit.cover,
         cacheWidth: compact ? 200 : 960,
         errorBuilder: (_, error, stack) => fallback,
       );
     }
 
-    final child = fileOr(
-      localPath,
-      fileOr(thumbnailPath, networkFallback(placeholder)),
-    );
+    final child = preferRemoteOverThumbnail
+        ? fileOr(localPath, networkFallback(fileOr(thumbnailPath, placeholder)))
+        : fileOr(
+            localPath,
+            fileOr(thumbnailPath, networkFallback(placeholder)),
+          );
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),

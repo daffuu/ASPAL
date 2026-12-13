@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
 
 class FixtureMedia:
@@ -189,3 +190,91 @@ def test_cleanup_preserves_recent_and_referenced_media(api):
     assert all(path.exists() for path in referenced)
     assert (media.root / "recent-orphan").exists()
     assert not (media.root / "old-orphan").exists()
+
+
+@pytest.fixture
+def sqlite_api(tmp_path):
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+        future=True,
+    )
+    Base.metadata.create_all(engine)
+    uid = str(uuid4())
+    with Session(engine) as db:
+        db.add(
+            UserTable(
+                user_id=uid,
+                display_name="SQLite Fixture",
+                email=uid + "@example.test",
+                password_hash="fixture",
+            )
+        )
+        db.commit()
+
+    app = create_app()
+    media = FixtureMedia(tmp_path)
+
+    def session():
+        with Session(engine) as db:
+            yield db
+
+    def current_user():
+        return CurrentUser(uid, "fixture@example.test")
+
+    app.dependency_overrides.update(
+        {
+            get_current_user: current_user,
+            get_db: session,
+            get_report_media: lambda: media,
+        }
+    )
+    try:
+        with TestClient(app) as client:
+            yield client
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+
+def test_upload_rejects_unbounded_inputs_and_invalid_created_at_year(sqlite_api):
+    # P2-04: Bound description, gps_accuracy, and created_at year to prevent DB DataError 500.
+    client = sqlite_api
+    body, photo = sample()
+
+    # description > 10000 chars -> 422.
+    over_desc = post(client, {**body, "description": "a" * 10001}, photo)
+    assert over_desc.status_code == 422
+    assert over_desc.json()["code"] == "INVALID_REPORT"
+
+    # gps_accuracy > 1e7 -> 422.
+    for bad_acc in (1e7 + 1, 1e300, -0.1):
+        resp = post(client, {**body, "report_id": str(uuid4()), "gps_accuracy": bad_acc}, photo)
+        assert resp.status_code == 422, bad_acc
+        assert resp.json()["code"] == "INVALID_REPORT"
+
+    # created_at outside [1970, 9999] UTC or UTC overflow -> 422.
+    for bad_ts in (
+        "1969-12-31T23:59:59Z",
+        "0001-01-01T00:00:00Z",
+        "1970-01-01T00:00:00+07:00",
+        "9999-12-31T23:59:59-05:00",
+    ):
+        resp = post(client, {**body, "report_id": str(uuid4()), "created_at": bad_ts}, photo)
+        assert resp.status_code == 422, bad_ts
+        assert resp.json()["code"] == "INVALID_REPORT"
+
+    # Boundary valid values -> 201.
+    valid_resp = post(
+        client,
+        {
+            **body,
+            "report_id": str(uuid4()),
+            "description": "b" * 10000,
+            "gps_accuracy": 1e7,
+            "created_at": "1970-01-01T00:00:00Z",
+        },
+        photo,
+    )
+    assert valid_resp.status_code == 201

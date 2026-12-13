@@ -13,11 +13,28 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
 from app.core.database import SessionLocal
-from app.models.tables import NotificationOutboxTable, UserDeviceTable
+from app.models.tables import NotificationOutboxTable, UserDeviceTable, UserSessionTable
 from app.modules.auth.security import ensure_utc, utc_now
 from app.modules.notifications.fcm_service import FcmPushService
 
 logger = logging.getLogger(__name__)
+
+
+def _is_device_session_expired(
+    db: Session,
+    device: UserDeviceTable,
+    current_time: datetime,
+) -> bool:
+    """Returns True when a device's bound session is missing, revoked, or expired."""
+    if device.session_id is None:
+        return False
+    session_row = db.get(UserSessionTable, device.session_id)
+    return (
+        session_row is None
+        or session_row.user_id != device.user_id
+        or session_row.revoked_at is not None
+        or ensure_utc(session_row.expires_at) <= current_time
+    )
 
 
 def enqueue_followup_notifications(
@@ -56,6 +73,11 @@ def enqueue_followup_notifications(
 
     inserted = 0
     for device in active_devices:
+        if _is_device_session_expired(db, device, current_time):
+            device.is_active = False
+            device.session_id = None
+            device.updated_at = current_time
+            continue
         if device.device_id in existing_device_ids:
             continue
         db.add(
@@ -178,6 +200,19 @@ def process_outbox_batch(
             ):
                 item.status = "FAILED"
                 item.last_error = "DEVICE_INACTIVE_OR_CHANGED"
+                item.locked_by = None
+                item.locked_until = None
+                item.updated_at = check_now
+                db.commit()
+                processed += 1
+                continue
+
+            if _is_device_session_expired(db, device, check_now):
+                device.is_active = False
+                device.session_id = None
+                device.updated_at = check_now
+                item.status = "FAILED"
+                item.last_error = "SESSION_EXPIRED"
                 item.locked_by = None
                 item.locked_until = None
                 item.updated_at = check_now

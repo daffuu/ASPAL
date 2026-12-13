@@ -60,6 +60,10 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
   String? _followupCursor;
 
   int _unsentFallback = 0;
+  int _draftCount = 0;
+  int _lastSendingCount = 0;
+  int _loadSeq = 0;
+  bool _openingItem = false;
   QueueState? _queueState;
   StreamSubscription<QueueState>? _queueSub;
   final Map<String, HistoryItem> _selectedFailed = {};
@@ -78,6 +82,8 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
     super.didUpdateWidget(oldWidget);
     if (widget.service != oldWidget.service) {
       _queueSub?.cancel();
+      _queueState = null;
+      _lastSendingCount = 0;
       _subscribeQueue();
     }
     if (widget.active &&
@@ -95,14 +101,22 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
   void _subscribeQueue() {
     _queueSub = widget.service.queueStateChanges.listen((state) {
       if (!mounted) return;
+      final prevSending = _lastSendingCount;
+      _lastSendingCount = state.sendingCount;
       setState(() => _queueState = state);
-      if (widget.active && state.sendingCount == 0 && !_loading) {
-        unawaited(_loadLocal());
+      final sendingTransitioned =
+          (prevSending == 0 && state.sendingCount > 0) ||
+          (prevSending > 0 && state.sendingCount == 0);
+      if (widget.active &&
+          (sendingTransitioned || state.sendingCount == 0) &&
+          !_loading) {
+        unawaited(_loadLocal(reconcileQueueState: false));
       }
     });
   }
 
-  Future<void> _loadLocal() async {
+  Future<void> _loadLocal({bool reconcileQueueState = true}) async {
+    final seq = ++_loadSeq;
     if (_items.isEmpty) {
       setState(() {
         _loading = true;
@@ -111,12 +125,41 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
     }
     try {
       final results = await Future.wait([
-        widget.service.listCombined(status: _statusFilter, kind: _kindFilter),
+        widget.service.listCombined(),
         widget.service.countTotalUnsent(),
       ]);
-      if (!mounted) return;
-      final items = results[0] as List<HistoryItem>;
+      if (!mounted || seq != _loadSeq) return;
+      final allItems = results[0] as List<HistoryItem>;
       final unsent = results[1] as int;
+      final items = (_statusFilter == null && _kindFilter == null)
+          ? allItems
+          : allItems
+                .where(
+                  (i) =>
+                      (_kindFilter == null || i.kind == _kindFilter) &&
+                      (_statusFilter == null || i.syncStatus == _statusFilter),
+                )
+                .toList();
+
+      var draftCount = 0;
+      var pendingCount = 0;
+      var sendingCount = 0;
+      var failedCount = 0;
+      for (final item in allItems) {
+        switch (item.syncStatus) {
+          case SyncStatus.draft:
+            draftCount++;
+          case SyncStatus.menungguSinyal:
+            pendingCount++;
+          case SyncStatus.mengirim:
+            sendingCount++;
+          case SyncStatus.gagalTerkirim:
+            failedCount++;
+          case SyncStatus.terkirim:
+            break;
+        }
+      }
+
       final visibleFailedIds = items
           .where((i) => i.syncStatus == SyncStatus.gagalTerkirim)
           .map((i) => i.clientUuid)
@@ -125,11 +168,21 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
       setState(() {
         _items = items;
         _unsentFallback = unsent;
+        _draftCount = draftCount;
+        if (reconcileQueueState &&
+            _queueState != null &&
+            _queueState!.sendingCount == 0) {
+          _queueState = QueueState(
+            pendingCount: pendingCount,
+            sendingCount: sendingCount,
+            failedCount: failedCount,
+          );
+        }
         _loading = false;
         _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _loading = false;
         _error = formatErrorMessage(
@@ -277,9 +330,7 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
       _bannerNotice = null;
     });
     try {
-      for (final item in selected) {
-        await widget.service.retryItem(item.kind, item.clientUuid);
-      }
+      await widget.service.retryItems(selected);
       if (!mounted) return;
       _selectedFailed.clear();
       await _loadLocal();
@@ -291,6 +342,7 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
           fallback: 'Sebagian item gagal belum dapat dikirim ulang.',
         );
       });
+      await _loadLocal();
     } finally {
       if (mounted) {
         setState(() => _syncing = false);
@@ -311,111 +363,126 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
   }
 
   Future<void> _openItem(HistoryItem item) async {
+    if (_openingItem) return;
     if (widget.onOpenItem != null) {
       widget.onOpenItem!(item);
       return;
     }
-    final headers = await _loadAuthHeaders();
-    if (!mounted) return;
+    _openingItem = true;
+    try {
+      final headers = await _loadAuthHeaders();
+      if (!mounted) return;
 
-    if (item.kind == SyncKind.followup && widget.followupRepository != null) {
-      final followup = await widget.followupRepository!.getFollowupById(
-        item.clientUuid,
-      );
-      if (!mounted || followup == null) return;
-      if (followup.syncStatus.editable && followup.cachedAt == null) {
-        final changed = await Navigator.push<bool>(
-          context,
-          MaterialPageRoute<bool>(
-            builder: (_) => FollowupFormScreen(
-              serverReportId: followup.serverReportId,
-              followupRepository: widget.followupRepository!,
-              initialFollowup: followup,
-            ),
-          ),
+      if (item.kind == SyncKind.followup && widget.followupRepository != null) {
+        final followup = await widget.followupRepository!.getFollowupById(
+          item.clientUuid,
         );
-        if (changed == true && mounted) await _loadLocal();
+        if (!mounted || followup == null) return;
+        if (followup.syncStatus.editable && followup.cachedAt == null) {
+          final changed = await Navigator.push<bool>(
+            context,
+            MaterialPageRoute<bool>(
+              builder: (_) => FollowupFormScreen(
+                serverReportId: followup.serverReportId,
+                followupRepository: widget.followupRepository!,
+                initialFollowup: followup,
+              ),
+            ),
+          );
+          if (changed == true && mounted) await _loadLocal();
+          return;
+        }
+        if (widget.timelineRepository != null) {
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => PublicReportDetailScreen(
+                serverReportId: followup.serverReportId,
+                timelineRepository: widget.timelineRepository!,
+                followupRepository: widget.followupRepository!,
+                currentUserId: widget.currentUserId,
+                authHeaders: headers,
+                loadAuthHeaders: widget.getAccessToken == null
+                    ? null
+                    : _loadAuthHeaders,
+                tileProvider: widget.tileProvider,
+              ),
+            ),
+          );
+          if (mounted) await _loadLocal();
+        }
         return;
       }
-      if (widget.timelineRepository != null) {
-        await Navigator.push<void>(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => PublicReportDetailScreen(
-              serverReportId: followup.serverReportId,
-              timelineRepository: widget.timelineRepository!,
-              followupRepository: widget.followupRepository!,
-              currentUserId: widget.currentUserId,
-              authHeaders: headers,
-              tileProvider: widget.tileProvider,
-            ),
-          ),
-        );
-        if (mounted) await _loadLocal();
-      }
-      return;
-    }
 
-    if (item.kind == SyncKind.report) {
-      if (item.serverId != null &&
-          widget.timelineRepository != null &&
-          widget.followupRepository != null) {
-        await Navigator.push<void>(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => PublicReportDetailScreen(
-              serverReportId: item.serverId!,
-              timelineRepository: widget.timelineRepository!,
-              followupRepository: widget.followupRepository!,
-              currentUserId: widget.currentUserId,
-              authHeaders: headers,
-              tileProvider: widget.tileProvider,
+      if (item.kind == SyncKind.report) {
+        if (item.serverId != null &&
+            widget.timelineRepository != null &&
+            widget.followupRepository != null) {
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => PublicReportDetailScreen(
+                serverReportId: item.serverId!,
+                timelineRepository: widget.timelineRepository!,
+                followupRepository: widget.followupRepository!,
+                currentUserId: widget.currentUserId,
+                authHeaders: headers,
+                loadAuthHeaders: widget.getAccessToken == null
+                    ? null
+                    : _loadAuthHeaders,
+                tileProvider: widget.tileProvider,
+              ),
             ),
-          ),
-        );
-        if (mounted) await _loadLocal();
-        return;
-      }
-      if (widget.reportRepository != null) {
-        await Navigator.push<void>(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => MyReportDetail(
-              reportId: item.clientUuid,
-              repository: widget.reportRepository!,
-              tileProvider: widget.tileProvider,
-              mediaBaseUrl: widget.mediaBaseUrl,
-              onAddFollowup: widget.followupRepository == null
-                  ? null
-                  : (report) async {
-                      final srvId = report.serverReportId;
-                      if (srvId == null) return;
-                      await Navigator.push<bool>(
-                        context,
-                        MaterialPageRoute<bool>(
-                          builder: (_) => FollowupFormScreen(
-                            serverReportId: srvId,
-                            followupRepository: widget.followupRepository!,
+          );
+          if (mounted) await _loadLocal();
+          return;
+        }
+        if (widget.reportRepository != null) {
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => MyReportDetail(
+                reportId: item.clientUuid,
+                repository: widget.reportRepository!,
+                tileProvider: widget.tileProvider,
+                mediaBaseUrl: widget.mediaBaseUrl,
+                onAddFollowup: widget.followupRepository == null
+                    ? null
+                    : (report) async {
+                        final srvId = report.serverReportId;
+                        if (srvId == null) return;
+                        await Navigator.push<bool>(
+                          context,
+                          MaterialPageRoute<bool>(
+                            builder: (_) => FollowupFormScreen(
+                              serverReportId: srvId,
+                              followupRepository: widget.followupRepository!,
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+              ),
             ),
-          ),
-        );
-        if (mounted) await _loadLocal();
+          );
+          if (mounted) await _loadLocal();
+        }
       }
+    } finally {
+      _openingItem = false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final totalUnsent = _queueState?.totalUnsent ?? _unsentFallback;
+    final totalUnsent = _queueState != null
+        ? _queueState!.totalUnsent + _draftCount
+        : _unsentFallback;
 
     return Column(
       children: [
         _QueueHeaderCard(
           totalUnsent: totalUnsent,
+          draftCount: _draftCount,
           queueState: _queueState,
           selectedFailedCount: _selectedFailed.length,
           syncing: _syncing,
@@ -524,6 +591,7 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
 class _QueueHeaderCard extends StatelessWidget {
   const _QueueHeaderCard({
     required this.totalUnsent,
+    required this.draftCount,
     required this.queueState,
     required this.selectedFailedCount,
     required this.syncing,
@@ -532,6 +600,7 @@ class _QueueHeaderCard extends StatelessWidget {
   });
 
   final int totalUnsent;
+  final int draftCount;
   final QueueState? queueState;
   final int selectedFailedCount;
   final bool syncing;
@@ -568,7 +637,9 @@ class _QueueHeaderCard extends StatelessWidget {
                     if (queueState != null) ...[
                       const SizedBox(height: 2),
                       Text(
-                        'Menunggu: ${queueState!.pendingCount} · Mengirim: ${queueState!.sendingCount} · Gagal: ${queueState!.failedCount}',
+                        draftCount > 0
+                            ? 'Draft: $draftCount · Menunggu: ${queueState!.pendingCount} · Mengirim: ${queueState!.sendingCount} · Gagal: ${queueState!.failedCount}'
+                            : 'Menunggu: ${queueState!.pendingCount} · Mengirim: ${queueState!.sendingCount} · Gagal: ${queueState!.failedCount}',
                         style: const TextStyle(
                           fontSize: 11,
                           color: AppColors.textMuted,

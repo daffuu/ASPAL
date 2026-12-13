@@ -105,6 +105,16 @@ Future<bool> handleBackgroundRemoteMessage(
         ? message.data['body'].toString().trim()
         : 'Ada pembaruan kondisi jalan pada laporan Anda.';
 
+    final effectiveTargetUserId =
+        (targetUserId != null && targetUserId.isNotEmpty)
+        ? targetUserId
+        : session.userId;
+    final encodedPayload = (serverReportId != null && serverReportId.isNotEmpty)
+        ? (effectiveTargetUserId.isNotEmpty
+              ? 'report:$serverReportId|$effectiveTargetUserId'
+              : 'report:$serverReportId')
+        : null;
+
     return await notifier.showFollowupUpdateNotification(
       serverFollowupId:
           (serverFollowupId != null && serverFollowupId.isNotEmpty)
@@ -112,9 +122,7 @@ Future<bool> handleBackgroundRemoteMessage(
           : (eventId ?? serverReportId ?? 'report_update'),
       title: title,
       body: body,
-      payload: (serverReportId != null && serverReportId.isNotEmpty)
-          ? 'report:$serverReportId'
-          : null,
+      payload: encodedPayload,
     );
   } catch (_) {
     return false;

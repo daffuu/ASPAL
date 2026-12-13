@@ -26,7 +26,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _isLoading = false;
 
   AuthController _getController() {
-    return widget.controller ?? context.maybeAuthController ?? AuthModule.controller;
+    return widget.controller ??
+        context.maybeAuthController ??
+        AuthModule.controller;
   }
 
   @override
@@ -61,14 +63,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
           backgroundColor: AppColors.success,
         ),
       );
-      Navigator.pushReplacementNamed(context, AppRoutes.home);
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        AppRoutes.home,
+        (route) => false,
+      );
     } else {
       final error = controller.errorMessage ?? 'Gagal melakukan registrasi.';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error),
-          backgroundColor: AppColors.danger,
-        ),
+        SnackBar(content: Text(error), backgroundColor: AppColors.danger),
       );
     }
   }
@@ -79,9 +82,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
     Widget? suffixIcon,
   }) {
     OutlineInputBorder border(Color color) => OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: color),
-        );
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: color),
+    );
     return InputDecoration(
       labelText: label,
       prefixIcon: Icon(icon, size: 20),
@@ -129,10 +132,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   const Text(
                     'Daftarkan akun untuk merekam dan menyinkronkan laporan kerusakan jalan.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: AppColors.textMuted,
-                      fontSize: 14,
-                    ),
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 14),
                   ),
                   const SizedBox(height: 28),
                   Form(
@@ -245,17 +245,25 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       const Text(
                         'Sudah memiliki akun? ',
-                        style: TextStyle(color: AppColors.textMuted, fontSize: 14),
+                        style: TextStyle(
+                          color: AppColors.textMuted,
+                          fontSize: 14,
+                        ),
                       ),
                       TextButton(
                         key: const Key('to-login-btn'),
                         onPressed: () {
-                          Navigator.pushReplacementNamed(context, AppRoutes.login);
+                          Navigator.pushNamedAndRemoveUntil(
+                            context,
+                            AppRoutes.login,
+                            (route) => false,
+                          );
                         },
                         child: const Text(
                           'Masuk',

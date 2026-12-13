@@ -18,6 +18,7 @@ class SyncEngine implements SyncPort {
       Duration(seconds: 60),
     ],
     this.scheduleForegroundRetries = true,
+    this.foregroundRecoveryInterval = const Duration(seconds: 30),
     DateTime Function()? clock,
   }) : _adapters = {for (final a in adapters) a.kind: a},
        _clock = clock ?? DateTime.now;
@@ -30,10 +31,12 @@ class SyncEngine implements SyncPort {
   final int maxAttempts;
   final List<Duration> backoffDurations;
   final bool scheduleForegroundRetries;
+  final Duration foregroundRecoveryInterval;
   final DateTime Function() _clock;
 
   final _stateController = StreamController<QueueState>.broadcast();
   final Map<String, Future<void>> _inFlightByUser = {};
+  final Set<String> _resyncRequestedUsers = {};
   final Map<String, Timer> _retryTimersByUser = {};
   final Set<String> _pausedUsers = {};
 
@@ -46,13 +49,26 @@ class SyncEngine implements SyncPort {
       return Future.value();
     }
     final existing = _inFlightByUser[userId];
-    if (existing != null) return existing;
+    if (existing != null) {
+      _resyncRequestedUsers.add(userId);
+      return existing;
+    }
 
-    final future = _runSync(userId).whenComplete(() {
+    final future = _runSyncLoop(userId).whenComplete(() {
       _inFlightByUser.remove(userId);
+      _resyncRequestedUsers.remove(userId);
     });
     _inFlightByUser[userId] = future;
     return future;
+  }
+
+  Future<void> _runSyncLoop(String userId) async {
+    do {
+      _resyncRequestedUsers.remove(userId);
+      await _runSync(userId);
+    } while (_resyncRequestedUsers.contains(userId) &&
+        !_pausedUsers.contains(userId) &&
+        !_stateController.isClosed);
   }
 
   Future<void> _runSync(String userId) async {
@@ -88,10 +104,16 @@ class SyncEngine implements SyncPort {
     var batchFailed = 0;
     DateTime? earliestNextRetry;
 
+    // Pulihkan klaim kedaluwarsa di seluruh adapter SEBELUM loop upload agar
+    // penghitungan pending tidak turun ke 0 di tengah batch.
+    final nowForRecovery = _clock();
     for (final adapter in _adapters.values) {
       if (_pausedUsers.contains(userId)) return;
-      final now = _clock();
-      await adapter.recoverExpiredClaims(userId, now);
+      await adapter.recoverExpiredClaims(userId, nowForRecovery);
+    }
+
+    for (final adapter in _adapters.values) {
+      if (_pausedUsers.contains(userId)) return;
 
       while (!_pausedUsers.contains(userId)) {
         final activeSession = await _sessionPort.currentSession();
@@ -132,17 +154,20 @@ class SyncEngine implements SyncPort {
       }
     }
 
-    await _emitQueueState(
+    final finalState = await _emitQueueState(
       userId,
       batchSentCount: batchSent,
       batchFailedCount: batchFailed,
     );
 
     if (scheduleForegroundRetries &&
-        earliestNextRetry != null &&
         !_pausedUsers.contains(userId) &&
         !_stateController.isClosed) {
-      _scheduleRetryTimer(userId, earliestNextRetry);
+      if (earliestNextRetry != null) {
+        _scheduleRetryTimer(userId, earliestNextRetry);
+      } else if (finalState.pendingCount > 0 || finalState.sendingCount > 0) {
+        _scheduleRetryTimer(userId, _clock().add(foregroundRecoveryInterval));
+      }
     }
   }
 
@@ -256,10 +281,9 @@ class SyncEngine implements SyncPort {
               backoffDurations.length - 1,
             )];
         final retryAfter = err.retryAfter;
-        final backoff =
-            (retryAfter != null && retryAfter > defaultBackoff)
-                ? retryAfter
-                : defaultBackoff;
+        final backoff = (retryAfter != null && retryAfter > defaultBackoff)
+            ? retryAfter
+            : defaultBackoff;
         final nextRetryAt = _clock().add(backoff);
         await adapter.markRetry(claim, err, nextRetryAt);
         return _ClaimOutcome(scheduledRetryAt: nextRetryAt);
@@ -292,6 +316,7 @@ class SyncEngine implements SyncPort {
   @override
   Future<void> pauseAndDrain(String userId) async {
     _pausedUsers.add(userId);
+    _resyncRequestedUsers.remove(userId);
     _retryTimersByUser.remove(userId)?.cancel();
     final pending = _inFlightByUser[userId];
     if (pending != null) {
@@ -304,7 +329,7 @@ class SyncEngine implements SyncPort {
     _pausedUsers.remove(userId);
   }
 
-  Future<void> _emitQueueState(
+  Future<QueueState> _aggregateQueueState(
     String userId, {
     int sendingCount = 0,
     int batchSentCount = 0,
@@ -318,17 +343,31 @@ class SyncEngine implements SyncPort {
         failed += await adapter.countFailed(userId);
       }
     }
+    return QueueState(
+      pendingCount: pending,
+      sendingCount: sendingCount,
+      failedCount: failed,
+      batchSentCount: batchSentCount,
+      batchFailedCount: batchFailedCount,
+    );
+  }
+
+  Future<QueueState> _emitQueueState(
+    String userId, {
+    int sendingCount = 0,
+    int batchSentCount = 0,
+    int batchFailedCount = 0,
+  }) async {
+    final state = await _aggregateQueueState(
+      userId,
+      sendingCount: sendingCount,
+      batchSentCount: batchSentCount,
+      batchFailedCount: batchFailedCount,
+    );
     if (!_stateController.isClosed) {
-      _stateController.add(
-        QueueState(
-          pendingCount: pending,
-          sendingCount: sendingCount,
-          failedCount: failed,
-          batchSentCount: batchSentCount,
-          batchFailedCount: batchFailedCount,
-        ),
-      );
+      _stateController.add(state);
     }
+    return state;
   }
 
   Future<void> dispose() async {

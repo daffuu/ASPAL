@@ -1,6 +1,7 @@
 import '../../../core/contracts/contracts.dart';
 import '../domain/models/feed_post.dart';
 import '../domain/models/followup.dart';
+import '../domain/models/road_condition.dart';
 import '../domain/models/timeline_models.dart';
 import '../domain/repositories/timeline_repository.dart';
 import 'feed_local_data_source.dart';
@@ -13,6 +14,7 @@ class TimelineRepositoryImpl implements TimelineRepository {
     required this._api,
     required this._session,
     required this._watermarks,
+    this.reportHistory,
     this.mediaBaseUrl,
     DateTime Function()? now,
   }) : _now = now ?? (() => DateTime.now().toUtc());
@@ -21,6 +23,7 @@ class TimelineRepositoryImpl implements TimelineRepository {
   final ApiClient _api;
   final SessionPort _session;
   final TimelineWatermarkStore _watermarks;
+  final HistoryPort? reportHistory;
   final String? mediaBaseUrl;
   final DateTime Function() _now;
 
@@ -119,14 +122,26 @@ class TimelineRepositoryImpl implements TimelineRepository {
         mediaBaseUrl: mediaBaseUrl,
       );
 
-      final rawFollowups = data['followups'] is List
-          ? data['followups'] as List
-          : (await _api.request(
-                  'GET',
-                  '/reports/$serverReportId/followups',
-                  auth: true,
-                )).data?['items']
-                as List?;
+      List<dynamic>? rawFollowups;
+      var authoritativeFollowups = false;
+      if (data['followups'] is List) {
+        rawFollowups = data['followups'] as List;
+        authoritativeFollowups = true;
+      } else {
+        final followupsResp = await _api.request(
+          'GET',
+          '/reports/$serverReportId/followups',
+          auth: true,
+        );
+        final items = followupsResp.data?['items'];
+        if (items is List) {
+          rawFollowups = items;
+          final nextCursor = followupsResp.data?['next_cursor'];
+          authoritativeFollowups =
+              nextCursor == null ||
+              (nextCursor is String && nextCursor.isEmpty);
+        }
+      }
 
       final serverFollowups = <Followup>[];
       if (rawFollowups != null) {
@@ -144,22 +159,39 @@ class TimelineRepositoryImpl implements TimelineRepository {
       }
 
       await _local.upsertPosts(userId, [post]);
-      await _local.upsertCachedFollowups(userId, serverFollowups);
+      if (authoritativeFollowups) {
+        await _local.reconcileCachedFollowups(
+          userId,
+          serverReportId,
+          serverFollowups,
+        );
+      } else {
+        await _local.upsertCachedFollowups(userId, serverFollowups);
+      }
       final merged = await _local.listPublicFollowups(userId, serverReportId);
+      final enrichedPost = await _attachOwnedThumbnailIfMissing(userId, post);
       return ReportPublicDetail(
-        post: post,
+        post: enrichedPost,
         followups: merged,
         fromCache: false,
         lastSyncedAt: now,
       );
     } on ApiFailure catch (error) {
       if (!error.isTransient) rethrow;
-      final cachedPost = await _local.getPostByServerId(userId, serverReportId);
-      if (cachedPost == null) return null;
       final cachedFollowups = await _local.listPublicFollowups(
         userId,
         serverReportId,
       );
+      var cachedPost = await _local.getPostByServerId(userId, serverReportId);
+      if (cachedPost == null) {
+        final fallback = await _findLocalReportFallback(userId, serverReportId);
+        if (fallback == null) return null;
+        cachedPost = fallback.followupCount < cachedFollowups.length
+            ? _copyPost(fallback, followupCount: cachedFollowups.length)
+            : fallback;
+      } else {
+        cachedPost = await _attachOwnedThumbnailIfMissing(userId, cachedPost);
+      }
       return ReportPublicDetail(
         post: cachedPost,
         followups: cachedFollowups,
@@ -168,6 +200,85 @@ class TimelineRepositoryImpl implements TimelineRepository {
       );
     }
   }
+
+  Future<FeedPost?> _findLocalReportFallback(
+    String userId,
+    String serverReportId,
+  ) async {
+    final fromDb = await _local.getOwnedReportPostByServerId(
+      userId,
+      serverReportId,
+      mediaBaseUrl: mediaBaseUrl,
+    );
+    if (fromDb != null) return fromDb;
+
+    final history = reportHistory;
+    if (history == null) return null;
+    final items = await history.listLocal(userId);
+    for (final item in items) {
+      if (item.serverId == serverReportId) {
+        final timestamp = item.timestamp.toUtc();
+        final title = item.title?.trim();
+        return FeedPost(
+          serverReportId: serverReportId,
+          userId: userId,
+          displayName: 'Anda',
+          category: (title != null && title.isNotEmpty)
+              ? title
+              : 'Laporan Kerusakan',
+          severity: '',
+          description: item.subtitle,
+          latitude: 0,
+          longitude: 0,
+          roadCondition: RoadCondition.masihRusak,
+          createdAt: timestamp,
+          cachedAt: timestamp,
+        );
+      }
+    }
+    return null;
+  }
+
+  Future<FeedPost> _attachOwnedThumbnailIfMissing(
+    String userId,
+    FeedPost post,
+  ) async {
+    if (post.userId != userId ||
+        (post.thumbnailPath != null && post.thumbnailPath!.trim().isNotEmpty)) {
+      return post;
+    }
+    final owned = await _local.getOwnedReportPostByServerId(
+      userId,
+      post.serverReportId,
+      mediaBaseUrl: mediaBaseUrl,
+    );
+    final thumb = owned?.thumbnailPath?.trim();
+    if (thumb == null || thumb.isEmpty) return post;
+    return _copyPost(post, thumbnailPath: thumb);
+  }
+
+  FeedPost _copyPost(
+    FeedPost post, {
+    String? thumbnailPath,
+    int? followupCount,
+  }) => FeedPost(
+    serverReportId: post.serverReportId,
+    userId: post.userId,
+    displayName: post.displayName,
+    category: post.category,
+    severity: post.severity,
+    description: post.description,
+    regionName: post.regionName,
+    latitude: post.latitude,
+    longitude: post.longitude,
+    photoUrl: post.photoUrl,
+    thumbnailUrl: post.thumbnailUrl,
+    thumbnailPath: thumbnailPath ?? post.thumbnailPath,
+    roadCondition: post.roadCondition,
+    followupCount: followupCount ?? post.followupCount,
+    createdAt: post.createdAt,
+    cachedAt: post.cachedAt,
+  );
 
   @override
   Future<DateTime?> getLastFeedSyncAt() async {

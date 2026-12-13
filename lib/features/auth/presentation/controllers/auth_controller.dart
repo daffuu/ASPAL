@@ -37,6 +37,7 @@ class AuthController extends ChangeNotifier {
       _sessionExpiredSub = repo.sessionExpiredEvents.listen((expiredUserId) {
         unawaited(handleSessionExpired(expiredUserId));
       });
+      _sessionChangesSub = repo.authSessionChanges.listen(_onSessionUpdated);
     }
   }
 
@@ -48,6 +49,7 @@ class AuthController extends ChangeNotifier {
   onBeforeRemoteLogout;
 
   StreamSubscription<String>? _sessionExpiredSub;
+  StreamSubscription<AuthSession?>? _sessionChangesSub;
 
   AuthStatus _status = AuthStatus.initial;
   User? _currentUser;
@@ -55,6 +57,8 @@ class AuthController extends ChangeNotifier {
   String? _expiredUserId;
   String? _errorMessage;
   bool _isLoggingOut = false;
+  bool _hasInitialized = false;
+  int _sessionEpoch = 0;
 
   AuthStatus get status => _status;
   User? get currentUser => _currentUser;
@@ -66,9 +70,82 @@ class AuthController extends ChangeNotifier {
       _status == AuthStatus.authenticated ||
       _status == AuthStatus.offlineAuthenticated;
 
+  bool get isInitializingAuth =>
+      !_hasInitialized &&
+      (_status == AuthStatus.initial || _status == AuthStatus.authenticating);
+
   bool get isOffline => _status == AuthStatus.offlineAuthenticated;
   bool get isLoading => _status == AuthStatus.authenticating;
   bool get requiresReauth => _status == AuthStatus.sessionExpired;
+
+  void _onSessionUpdated(AuthSession? updated) {
+    if (_isLoggingOut || updated == null || !isAuthenticated) return;
+    final current = _currentSession;
+    if (current == null || updated.userId != current.userId) return;
+    if (updated.sessionGeneration < current.sessionGeneration) return;
+
+    final repo = authRepository;
+    final now = repo is AuthRepositoryImpl ? repo.now() : DateTime.now();
+    final shouldPromoteOnline =
+        _status == AuthStatus.offlineAuthenticated &&
+        !updated.isAccessTokenExpired(now: now);
+    final sessionChanged =
+        updated != current ||
+        updated.sessionGeneration != current.sessionGeneration ||
+        updated.displayName != current.displayName;
+
+    if (!sessionChanged && !shouldPromoteOnline) return;
+
+    _currentSession = updated;
+    if (shouldPromoteOnline) {
+      _status = AuthStatus.authenticated;
+    }
+    notifyListeners();
+  }
+
+  /// Memverifikasi apakah sesi lokal masih ada saat aplikasi resume dari background
+  /// (mis. jika isolate WorkManager mencabut/menghapus sesi akibat 401 atau >30 hari).
+  Future<void> verifySessionOnResume() async {
+    if (!isAuthenticated || _isLoggingOut) return;
+    final currentUserId = _currentUser?.userId ?? _currentSession?.userId;
+    if (currentUserId == null || currentUserId.isEmpty) return;
+
+    try {
+      final repo = authRepository;
+      if (repo is AuthRepositoryImpl) {
+        final localSession = await repo.getLocalSession();
+        if (!isAuthenticated || _isLoggingOut) return;
+        final activeUserId = _currentUser?.userId ?? _currentSession?.userId;
+        if (activeUserId != currentUserId) return;
+
+        final now = repo.now();
+        if (localSession == null ||
+            localSession.userId != currentUserId ||
+            localSession.isOfflineSessionExpired(now: now)) {
+          if (localSession != null &&
+              localSession.isOfflineSessionExpired(now: now)) {
+            await repo.currentSessionSnapshot();
+          }
+          if (isAuthenticated && !_isLoggingOut) {
+            await handleSessionExpired(currentUserId);
+          }
+          return;
+        }
+        _onSessionUpdated(localSession);
+      } else {
+        final valid = await authRepository.isSessionValid();
+        if (!valid &&
+            isAuthenticated &&
+            !_isLoggingOut &&
+            (_currentUser?.userId ?? _currentSession?.userId) ==
+                currentUserId) {
+          await handleSessionExpired(currentUserId);
+        }
+      }
+    } catch (_) {
+      // Kegagalan baca storage sementara tidak boleh memutus sesi offline.
+    }
+  }
 
   /// Menangani transisi sesi berakhir (FR-02, M1-B):
   /// menjeda sinkronisasi via [SyncPort.pauseAndDrain] TANPA menghapus draft/antrean lokal,
@@ -76,6 +153,8 @@ class AuthController extends ChangeNotifier {
   Future<void> handleSessionExpired(String userId) async {
     if (_isLoggingOut) return;
 
+    _hasInitialized = true;
+    _sessionEpoch++;
     _expiredUserId = userId;
     _currentSession = null;
     _currentUser = null;
@@ -96,7 +175,9 @@ class AuthController extends ChangeNotifier {
 
     try {
       final session = await authRepository.restoreSession();
+      final repo = authRepository;
       if (session != null) {
+        _sessionEpoch++;
         _currentSession = session;
         _expiredUserId = null;
         final cached = await authRepository.getCachedProfile();
@@ -105,17 +186,18 @@ class AuthController extends ChangeNotifier {
             : session.toUser();
 
         // Tentukan apakah sesi berjalan dalam mode online penuh atau offline
-        if (session.isAccessTokenExpired()) {
+        final now = repo is AuthRepositoryImpl ? repo.now() : DateTime.now();
+        if (session.isAccessTokenExpired(now: now)) {
           _status = AuthStatus.offlineAuthenticated;
         } else {
           _status = AuthStatus.authenticated;
         }
       } else {
-        final repo = authRepository;
         if (repo is AuthRepositoryImpl && repo.lastExpiredUserId != null) {
           await handleSessionExpired(repo.lastExpiredUserId!);
           return;
         }
+        _sessionEpoch++;
         _currentSession = null;
         _currentUser = null;
         _status = AuthStatus.unauthenticated;
@@ -124,6 +206,7 @@ class AuthController extends ChangeNotifier {
       _status = AuthStatus.unauthenticated;
       _errorMessage = e.toString();
     } finally {
+      _hasInitialized = true;
       notifyListeners();
     }
   }
@@ -135,6 +218,7 @@ class AuthController extends ChangeNotifier {
   /// - Login dengan akun berbeda tetap mengisolasi antrean akun sebelumnya dan
   ///   hanya memicu sinkronisasi untuk akun baru.
   Future<bool> login(String email, String password) async {
+    _hasInitialized = true;
     final previousExpiredUserId = _expiredUserId;
     final wasSessionExpired = _status == AuthStatus.sessionExpired;
     _status = AuthStatus.authenticating;
@@ -146,6 +230,7 @@ class AuthController extends ChangeNotifier {
         email: email,
         password: password,
       );
+      _sessionEpoch++;
       _currentSession = session;
       _currentUser = session.toUser();
       _expiredUserId = null;
@@ -186,6 +271,7 @@ class AuthController extends ChangeNotifier {
     required String email,
     required String password,
   }) async {
+    _hasInitialized = true;
     _status = AuthStatus.authenticating;
     _errorMessage = null;
     notifyListeners();
@@ -196,6 +282,7 @@ class AuthController extends ChangeNotifier {
         email: email,
         password: password,
       );
+      _sessionEpoch++;
       _currentSession = session;
       _currentUser = session.toUser();
       _expiredUserId = null;
@@ -218,10 +305,13 @@ class AuthController extends ChangeNotifier {
   /// Mengambil profil terbaru dari backend / cache.
   Future<void> refreshProfile() async {
     final session = _currentSession;
+    final epoch = _sessionEpoch;
     try {
       final user = await authRepository.getProfile();
       if (session == null ||
-          !identical(session, _currentSession) ||
+          epoch != _sessionEpoch ||
+          _currentSession == null ||
+          session.userId != _currentSession!.userId ||
           session.userId != user.userId ||
           !isAuthenticated) {
         return;
@@ -242,6 +332,7 @@ class AuthController extends ChangeNotifier {
   /// Memperbarui nama tampilan profil.
   Future<bool> updateProfile(String displayName) async {
     _errorMessage = null;
+    final userId = _currentUser?.userId ?? _currentSession?.userId;
     try {
       final updatedUser = await authRepository.updateProfile(
         displayName: displayName,
@@ -254,6 +345,14 @@ class AuthController extends ChangeNotifier {
       }
       notifyListeners();
       return true;
+    } on InvalidTokenException catch (e) {
+      if (userId != null && isAuthenticated && !_isLoggingOut) {
+        await handleSessionExpired(userId);
+      } else if (_status != AuthStatus.sessionExpired) {
+        _errorMessage = e.message;
+        notifyListeners();
+      }
+      return false;
     } on AuthException catch (e) {
       _errorMessage = e.message;
       notifyListeners();
@@ -271,12 +370,21 @@ class AuthController extends ChangeNotifier {
     required String newPassword,
   }) async {
     _errorMessage = null;
+    final userId = _currentUser?.userId ?? _currentSession?.userId;
     try {
       await authRepository.updatePassword(
         currentPassword: currentPassword,
         newPassword: newPassword,
       );
       return true;
+    } on InvalidTokenException catch (e) {
+      if (userId != null && isAuthenticated && !_isLoggingOut) {
+        await handleSessionExpired(userId);
+      } else if (_status != AuthStatus.sessionExpired) {
+        _errorMessage = e.message;
+        notifyListeners();
+      }
+      return false;
     } on AuthException catch (e) {
       _errorMessage = e.message;
       notifyListeners();
@@ -315,23 +423,41 @@ class AuthController extends ChangeNotifier {
   ///    melalui `AccountDataPort` / `AccountLocalDataGateway` (`Device_ID` tetap utuh).
   /// 4. Cabut sesi di server (jika online) dan hapus token + cache profil lokal.
   Future<LogoutResult> logout() async {
+    _hasInitialized = true;
     final previousStatus = _status;
     _isLoggingOut = true;
     _status = AuthStatus.authenticating;
     notifyListeners();
 
     final repo = authRepository;
+    final userId = _currentUser?.userId ?? _currentSession?.userId;
+    var accessToken = _currentSession?.accessToken;
+
+    // Best-effort perbarui token akses sebelum guard logout diaktifkan agar
+    // sesi online >15 menit tetap sukses mencabut perangkat & sesi di server.
+    if (userId != null && userId.isNotEmpty) {
+      try {
+        final freshToken = await authRepository.getAccessToken().timeout(
+          const Duration(seconds: 3),
+        );
+        if (freshToken != null && freshToken.isNotEmpty) {
+          accessToken = freshToken;
+        }
+      } catch (_) {
+        // Logout offline tetap harus berjalan cepat dan non-blocking.
+      }
+    }
+
     if (repo is AuthRepositoryImpl) {
       repo.beginSignOutGuard();
     }
 
-    final userId = _currentUser?.userId ?? _currentSession?.userId;
-    final accessToken = _currentSession?.accessToken;
-
+    var didPauseSync = false;
     final LogoutResult result;
     try {
       if (userId != null && userId.isNotEmpty) {
         // Wajib hentikan worker/sync SEBELUM menghapus data lokal akun
+        didPauseSync = true;
         await syncPort?.pauseAndDrain(userId);
 
         try {
@@ -351,12 +477,20 @@ class AuthController extends ChangeNotifier {
       if (repo is AuthRepositoryImpl) {
         repo.abortSignOutGuard();
       }
+      if (didPauseSync && userId != null && userId.isNotEmpty) {
+        try {
+          await syncPort?.resume(userId);
+        } catch (_) {
+          // Jangan menutupi kegagalan cleanup asli.
+        }
+      }
       _isLoggingOut = false;
       _status = previousStatus;
       notifyListeners();
       rethrow;
     }
 
+    _sessionEpoch++;
     _currentSession = null;
     _currentUser = null;
     _expiredUserId = null;
@@ -377,6 +511,7 @@ class AuthController extends ChangeNotifier {
   @override
   void dispose() {
     unawaited(_sessionExpiredSub?.cancel());
+    unawaited(_sessionChangesSub?.cancel());
     super.dispose();
   }
 }

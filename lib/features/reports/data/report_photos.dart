@@ -14,9 +14,28 @@ class ReportPhotos {
   final Future<Directory> Function() supportDirectory;
   static const limit = maxReportPhotoBytes;
 
+  static bool _isJpegOrPng(Uint8List bytes) {
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF) {
+      return true;
+    }
+    return bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0D &&
+        bytes[5] == 0x0A &&
+        bytes[6] == 0x1A &&
+        bytes[7] == 0x0A;
+  }
+
   /// The picker limits input dimensions on Android. Decode at a bounded size
   /// and progressively resize oversized photos using the Flutter engine.
   Future<Uint8List> prepare(Uint8List input) async {
+    final canKeepOriginal = input.length <= limit && _isJpegOrPng(input);
     final buffer = await ui.ImmutableBuffer.fromUint8List(input);
     try {
       final descriptor = await ui.ImageDescriptor.encoded(buffer);
@@ -32,7 +51,7 @@ class ReportPhotos {
           try {
             final frame = await codec.getNextFrame();
             try {
-              if (input.length <= limit) return input;
+              if (canKeepOriginal) return input;
               final encoded = await frame.image.toByteData(
                 format: ui.ImageByteFormat.png,
               );

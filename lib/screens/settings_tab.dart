@@ -38,6 +38,7 @@ class SettingsTab extends StatefulWidget {
 
 class _SettingsTabState extends State<SettingsTab> {
   bool _logoutPending = false;
+  bool _offlineDialogPending = false;
   bool? _notificationsEnabled;
 
   AuthController _getController() {
@@ -67,63 +68,69 @@ class _SettingsTabState extends State<SettingsTab> {
   }
 
   Future<void> _showOfflineAndQuotaDialog(AuthController controller) async {
-    final userId = controller.currentUser?.userId;
-    final reachable = widget.connectivityPort != null
-        ? await widget.connectivityPort!.isServerReachable()
-        : !controller.isOffline;
-    QuotaUsage? quota;
-    if (userId != null && widget.storageQuotaPort != null) {
-      try {
-        quota = await widget.storageQuotaPort!.usage(userId);
-      } catch (_) {
-        quota = null;
+    if (_offlineDialogPending) return;
+    _offlineDialogPending = true;
+    try {
+      final userId = controller.currentUser?.userId;
+      final reachable = widget.connectivityPort != null
+          ? await widget.connectivityPort!.isServerReachable()
+          : !controller.isOffline;
+      QuotaUsage? quota;
+      if (userId != null && widget.storageQuotaPort != null) {
+        try {
+          quota = await widget.storageQuotaPort!.usage(userId);
+        } catch (_) {
+          quota = null;
+        }
       }
-    }
-    if (!mounted) return;
-    final mbUsed = quota == null
-        ? '-'
-        : (quota.byteCount / (1000 * 1000)).toStringAsFixed(2);
-    final expiresAt = controller.currentSession?.offlineSessionExpiresAt
-        .toLocal();
-    final expiresLabel = expiresAt == null
-        ? '-'
-        : '${expiresAt.day.toString().padLeft(2, '0')}/'
-              '${expiresAt.month.toString().padLeft(2, '0')}/'
-              '${expiresAt.year}';
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Mode Offline & Penyimpanan'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Koneksi server: ${reachable ? 'Terjangkau (Online)' : 'Tidak terjangkau (Offline)'}',
-            ),
-            const SizedBox(height: 8),
-            Text('Masa sesi offline hingga: $expiresLabel'),
-            const SizedBox(height: 8),
-            Text(
-              quota == null
-                  ? 'Batas antrean lokal: maks. 100 item / 500 MB.'
-                  : 'Antrean belum terkirim: ${quota.itemCount} / 100 item ($mbUsed / 500 MB).',
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'ASPAL otomatis menyimpan draf dan tindak lanjut di perangkat saat offline lalu menyinkronkannya ketika server terjangkau.',
-              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+      if (!mounted) return;
+      final mbUsed = quota == null
+          ? '-'
+          : (quota.byteCount / (1000 * 1000)).toStringAsFixed(2);
+      final expiresAt = controller.currentSession?.offlineSessionExpiresAt
+          .toLocal();
+      final expiresLabel = expiresAt == null
+          ? '-'
+          : '${expiresAt.day.toString().padLeft(2, '0')}/'
+                '${expiresAt.month.toString().padLeft(2, '0')}/'
+                '${expiresAt.year}';
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Mode Offline & Penyimpanan'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Koneksi server: ${reachable ? 'Terjangkau (Online)' : 'Tidak terjangkau (Offline)'}',
+              ),
+              const SizedBox(height: 8),
+              Text('Masa sesi offline hingga: $expiresLabel'),
+              const SizedBox(height: 8),
+              Text(
+                quota == null
+                    ? 'Batas antrean lokal: maks. 100 item / 500 MB.'
+                    : 'Antrean belum terkirim: ${quota.itemCount} / 100 item ($mbUsed / 500 MB).',
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'ASPAL otomatis menyimpan draf dan tindak lanjut di perangkat saat offline lalu menyinkronkannya ketika server terjangkau.',
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Tutup'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Tutup'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      _offlineDialogPending = false;
+    }
   }
 
   Future<void> _showPhotoQualityDialog() async {

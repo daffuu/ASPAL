@@ -249,6 +249,201 @@ void main() {
         'fu-local-draft',
       ]);
     });
+
+    test('offline fetchReportDetail falls back to reportHistory when feed_posts lacks user TERKIRIM report', () async {
+      final reportHistory = FakeHistoryPort(
+        SyncKind.report,
+        items: [
+          HistoryItem(
+            kind: SyncKind.report,
+            clientUuid: 'rpt-local-99',
+            syncStatus: SyncStatus.terkirim,
+            timestamp: DateTime.utc(2026, 12, 11, 8, 30),
+            serverId: 'srv-own-99',
+            title: 'Lubang',
+            subtitle: 'Lubang besar depan pasar',
+          ),
+        ],
+      );
+      final repoWithHistory = TimelineRepositoryImpl(
+        local: feedLocal,
+        api: api,
+        session: session,
+        watermarks: watermarkStore,
+        reportHistory: reportHistory,
+        now: clock.now,
+      );
+
+      await followupLocal.insert(
+        Followup(
+          followupId: 'fu-own-99',
+          serverReportId: 'srv-own-99',
+          userId: TestFixtures.userAId,
+          content: const FollowupContent(
+            roadCondition: RoadCondition.sedangDiperbaiki,
+            note: 'Sedang ditambal',
+          ),
+          syncStatus: SyncStatus.draft,
+          createdAt: DateTime.utc(2026, 12, 11, 9, 0),
+          updatedAt: DateTime.utc(2026, 12, 11, 9, 0),
+        ),
+      );
+
+      api.handler = (_, _, _) async => throw TestFixtures.offlineError;
+      final detail = await repoWithHistory.fetchReportDetail('srv-own-99');
+      expect(detail, isNotNull);
+      expect(detail!.fromCache, isTrue);
+      expect(detail.post.serverReportId, 'srv-own-99');
+      expect(detail.post.category, 'Lubang');
+      expect(detail.post.description, 'Lubang besar depan pasar');
+      expect(detail.post.followupCount, 1);
+      expect(detail.followups.map((f) => f.followupId), ['fu-own-99']);
+    });
+
+    test('offline fetchReportDetail reads owned TERKIRIM report with thumbnailPath from SQLite reports and isolates accounts', () async {
+      final db = await store.database;
+      await db.insert('reports', {
+        'report_id': 'rpt-db-1',
+        'user_id': TestFixtures.userAId,
+        'category': 'Amblas',
+        'severity': 'Parah',
+        'description': 'Jalan amblas 30 cm',
+        'latitude': -0.9471,
+        'longitude': 100.3543,
+        'thumbnail_path': '/local/cache/rpt-db-1.thumb.photo',
+        'photo_remote_url': '/api/v1/media/m-db-1',
+        'sync_status': 'TERKIRIM',
+        'road_condition': 'SEDANG_DIPERBAIKI',
+        'server_report_id': 'srv-db-1',
+        'created_at': '2026-12-11T08:00:00.000Z',
+        'updated_at': '2026-12-11T08:05:00.000Z',
+        'synced_at': '2026-12-11T08:05:00.000Z',
+      });
+
+      api.handler = (_, _, _) async => throw TestFixtures.offlineError;
+      final detailA = await timelineRepo.fetchReportDetail('srv-db-1');
+      expect(detailA, isNotNull);
+      expect(detailA!.fromCache, isTrue);
+      expect(detailA.post.category, 'Amblas');
+      expect(detailA.post.severity, 'Parah');
+      expect(detailA.post.latitude, -0.9471);
+      expect(detailA.post.longitude, 100.3543);
+      expect(detailA.post.thumbnailPath, '/local/cache/rpt-db-1.thumb.photo');
+      expect(detailA.post.roadCondition, RoadCondition.sedangDiperbaiki);
+
+      // Akun B tidak boleh melihat fallback laporan lokal milik Akun A.
+      session.emitSession(TestFixtures.sessionUserB(generation: 1));
+      expect(await timelineRepo.fetchReportDetail('srv-db-1'), isNull);
+    });
+
+    test('fetchReportDetail evicts server-deleted followups from cache while preserving local unsent drafts', () async {
+      await followupLocal.insert(
+        Followup(
+          followupId: 'fu-draft-keep',
+          serverReportId: 'srv-del-1',
+          userId: TestFixtures.userAId,
+          content: const FollowupContent(
+            roadCondition: RoadCondition.masihRusak,
+            note: 'Draft lokal jangan hilang',
+          ),
+          syncStatus: SyncStatus.draft,
+          createdAt: DateTime.utc(2026, 12, 11, 12, 0),
+          updatedAt: DateTime.utc(2026, 12, 11, 12, 0),
+        ),
+      );
+      await followupLocal.insert(
+        Followup(
+          followupId: 'fu-queued-keep',
+          serverReportId: 'srv-del-1',
+          userId: TestFixtures.userAId,
+          content: const FollowupContent(
+            roadCondition: RoadCondition.sedangDiperbaiki,
+            note: 'Antrean lokal jangan hilang',
+          ),
+          syncStatus: SyncStatus.menungguSinyal,
+          createdAt: DateTime.utc(2026, 12, 11, 12, 5),
+          updatedAt: DateTime.utc(2026, 12, 11, 12, 5),
+        ),
+      );
+
+      Map<String, Object?> reportJson(List<Map<String, Object?>> followups) => {
+        'server_report_id': 'srv-del-1',
+        'user_id': TestFixtures.userBId,
+        'display_name': 'Daffa',
+        'category': 'Lubang',
+        'severity': 'Parah',
+        'region_name': 'Padang',
+        'latitude': -0.94,
+        'longitude': 100.35,
+        'road_condition': 'SEDANG_DIPERBAIKI',
+        'followup_count': followups.length,
+        'created_at': '2026-12-11T08:00:00Z',
+        'followups': followups,
+      };
+
+      final fuKeep = {
+        'followup_id': 'fu-srv-keep',
+        'server_report_id': 'srv-del-1',
+        'server_followup_id': 'sf-keep',
+        'user_id': TestFixtures.userBId,
+        'display_name': 'Daffa',
+        'road_condition': 'MASIH_RUSAK',
+        'note': 'Tetap ada',
+        'created_at': '2026-12-11T09:00:00Z',
+        'synced_at': '2026-12-11T09:01:00Z',
+      };
+      final fuDeletedOnServer = {
+        'followup_id': 'fu-srv-gone',
+        'server_report_id': 'srv-del-1',
+        'server_followup_id': 'sf-gone',
+        'user_id': TestFixtures.userBId,
+        'display_name': 'Daffa',
+        'road_condition': 'SEDANG_DIPERBAIKI',
+        'note': 'Akan dihapus di server',
+        'created_at': '2026-12-11T09:30:00Z',
+        'synced_at': '2026-12-11T09:31:00Z',
+      };
+
+      // Refresh 1: kedua followup server masuk cache.
+      api.handler = (_, _, _) async => ApiResponse(
+        statusCode: 200,
+        data: reportJson([fuKeep, fuDeletedOnServer]),
+      );
+      final first = (await timelineRepo.fetchReportDetail('srv-del-1'))!;
+      expect(first.followups.map((f) => f.followupId), [
+        'fu-srv-keep',
+        'fu-srv-gone',
+        'fu-draft-keep',
+        'fu-queued-keep',
+      ]);
+
+      // Refresh 2: sf-gone dihapus di server -> harus ikut terhapus dari cache.
+      api.handler = (_, _, _) async =>
+          ApiResponse(statusCode: 200, data: reportJson([fuKeep]));
+      final second = (await timelineRepo.fetchReportDetail('srv-del-1'))!;
+      expect(second.followups.map((f) => f.followupId), [
+        'fu-srv-keep',
+        'fu-draft-keep',
+        'fu-queued-keep',
+      ]);
+
+      // Refresh 3: server mengembalikan list kosong -> semua cache server bersih, draft/antrean lokal tetap utuh.
+      api.handler = (_, _, _) async =>
+          ApiResponse(statusCode: 200, data: reportJson([]));
+      final third = (await timelineRepo.fetchReportDetail('srv-del-1'))!;
+      expect(third.followups.map((f) => f.followupId), [
+        'fu-draft-keep',
+        'fu-queued-keep',
+      ]);
+
+      // Offline sesudahnya juga tidak memunculkan ghost followup lagi.
+      api.handler = (_, _, _) async => throw TestFixtures.offlineError;
+      final offlineAfter = (await timelineRepo.fetchReportDetail('srv-del-1'))!;
+      expect(offlineAfter.followups.map((f) => f.followupId), [
+        'fu-draft-keep',
+        'fu-queued-keep',
+      ]);
+    });
   });
 
   group(

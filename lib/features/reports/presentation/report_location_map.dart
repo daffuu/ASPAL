@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -328,8 +329,13 @@ class _ReportLocationPickerScreenState
   }
 
   void _confirmAndPop() {
-    if (_showManualInput && _manualDirty) {
-      if (!_applyManualInputs(showFeedback: true)) return;
+    if (_manualDirty) {
+      if (!_applyManualInputs(showFeedback: true)) {
+        if (!_showManualInput) {
+          setState(() => _showManualInput = true);
+        }
+        return;
+      }
     }
     if (!_hasCoordinate ||
         !hasValidCoordinates(
@@ -361,7 +367,7 @@ class _ReportLocationPickerScreenState
               _selectedPoint.latitude,
               _selectedPoint.longitude,
             )) ||
-        (_showManualInput &&
+        ((_showManualInput || _manualDirty) &&
             _latController.text.trim().isNotEmpty &&
             _lngController.text.trim().isNotEmpty);
 
@@ -377,327 +383,364 @@ class _ReportLocationPickerScreenState
         elevation: 0,
         surfaceTintColor: Colors.transparent,
       ),
-      body: Column(
-        children: [
-          if (_tilesUnavailable)
-            Container(
-              width: double.infinity,
-              color: AppColors.warningBg,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: const Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.wifi_off_rounded,
-                    size: 18,
-                    color: AppColors.warningText,
-                  ),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Peta dasar tidak tersedia saat offline. Anda tetap dapat mengonfirmasi koordinat yang sudah diketahui, memakai GPS terkini, memasukkan koordinat manual, atau kembali untuk menyimpan draft.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.warningText,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxHeight = constraints.maxHeight;
+          final maxBannerHeight = _tilesUnavailable
+              ? math.min(120.0, maxHeight * 0.25)
+              : 0.0;
+          final minMapHeight = maxHeight >= 360 ? 120.0 : maxHeight * 0.15;
+          final maxPanelHeight = math.max(
+            0.0,
+            maxHeight - maxBannerHeight - minMapHeight,
+          );
+          return Column(
+            children: [
+              if (_tilesUnavailable)
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxBannerHeight),
+                  child: Container(
+                    width: double.infinity,
+                    color: AppColors.warningBg,
+                    child: const SingleChildScrollView(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.wifi_off_rounded,
+                            size: 18,
+                            color: AppColors.warningText,
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Peta dasar tidak tersedia saat offline. Anda tetap dapat mengonfirmasi koordinat yang sudah diketahui, memakai GPS terkini, memasukkan koordinat manual, atau kembali untuk menyimpan draft.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.warningText,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                ],
-              ),
-            ),
-          Expanded(
-            child: Stack(
-              children: [
-                FlutterMap(
-                  mapController: _mapController,
-                  options: MapOptions(
-                    initialCenter: _selectedPoint,
-                    initialZoom: _hasCoordinate ? 17 : 14,
-                    interactionOptions: const InteractionOptions(
-                      flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-                    ),
-                    onPositionChanged: _onMapPositionChanged,
-                    onTap: _onMapTap,
-                  ),
-                  children: [
-                    TileLayer(
-                      urlTemplate:
-                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'com.example.aspal',
-                      panBuffer: 0,
-                      tileProvider: _tiles,
-                      errorTileCallback: (_, error, stack) {
-                        scheduleMicrotask(() {
-                          if (mounted && !_tilesUnavailable) {
-                            setState(() => _tilesUnavailable = true);
-                          }
-                        });
-                      },
-                    ),
-                    const SimpleAttributionWidget(
-                      source: Text('OpenStreetMap contributors'),
-                    ),
-                  ],
                 ),
-                // Pin marker tengah yang koordinatnya mengikuti pergeseran peta
-                IgnorePointer(
-                  child: Center(
-                    child: Transform.translate(
-                      offset: const Offset(0, -18),
-                      child: const Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
+              Expanded(
+                child: Stack(
+                  children: [
+                    FlutterMap(
+                      mapController: _mapController,
+                      options: MapOptions(
+                        initialCenter: _selectedPoint,
+                        initialZoom: _hasCoordinate ? 17 : 14,
+                        interactionOptions: const InteractionOptions(
+                          flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+                        ),
+                        onPositionChanged: _onMapPositionChanged,
+                        onTap: _onMapTap,
+                      ),
+                      children: [
+                        TileLayer(
+                          urlTemplate:
+                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                          userAgentPackageName: 'com.example.aspal',
+                          panBuffer: 0,
+                          tileProvider: _tiles,
+                          errorTileCallback: (_, error, stack) {
+                            scheduleMicrotask(() {
+                              if (mounted && !_tilesUnavailable) {
+                                setState(() => _tilesUnavailable = true);
+                              }
+                            });
+                          },
+                        ),
+                        const Align(
+                          alignment: Alignment.bottomRight,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: SimpleAttributionWidget(
+                              source: Text('OpenStreetMap contributors'),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    // Pin marker tengah yang koordinatnya mengikuti pergeseran peta
+                    IgnorePointer(
+                      child: Center(
+                        child: Transform.translate(
+                          offset: const Offset(0, -18),
+                          child: const Icon(
                             Icons.location_on,
                             key: ValueKey('center-location-pin'),
                             color: AppColors.danger,
                             size: 40,
                             semanticLabel: 'Pin titik lokasi tengah',
                           ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                // Panduan singkat di atas peta
-                Positioned(
-                  top: 12,
-                  left: 12,
-                  right: 60,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface.withValues(alpha: 0.94),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: const Text(
-                      'Geser atau ketuk peta agar pin tepat di titik kerusakan jalan.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.text,
-                      ),
-                    ),
-                  ),
-                ),
-                // Kontrol Zoom +/-
-                Positioned(
-                  right: 12,
-                  top: 12,
-                  child: Column(
-                    children: [
-                      Material(
-                        color: AppColors.surface,
-                        elevation: 1,
-                        borderRadius: BorderRadius.circular(10),
-                        child: IconButton(
-                          tooltip: 'Perbesar peta',
-                          icon: const Icon(Icons.add),
-                          onPressed: () => _zoomBy(1),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Material(
-                        color: AppColors.surface,
-                        elevation: 1,
-                        borderRadius: BorderRadius.circular(10),
-                        child: IconButton(
-                          tooltip: 'Perkecil peta',
-                          icon: const Icon(Icons.remove),
-                          onPressed: () => _zoomBy(-1),
+                    ),
+                    // Panduan singkat di atas peta
+                    Positioned(
+                      top: 12,
+                      left: 12,
+                      right: 60,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // Panel koordinat & aksi di bawah peta
-          SafeArea(
-            top: false,
-            child: Container(
-              width: double.infinity,
-              decoration: const BoxDecoration(
-                color: AppColors.surface,
-                border: Border(top: BorderSide(color: AppColors.border)),
-              ),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.my_location_rounded,
-                          size: 16,
-                          color: AppColors.primary,
+                        decoration: BoxDecoration(
+                          color: AppColors.surface.withValues(alpha: 0.94),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.border),
                         ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            _hasCoordinate
-                                ? 'Sumber: ${ReportGpsSource.label(_gpsSource)}'
-                                : 'Geser peta untuk menentukan titik lokasi',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.text,
-                            ),
+                        child: const Text(
+                          'Geser atau ketuk peta agar pin tepat di titik kerusakan jalan.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.text,
                           ),
                         ),
-                        if (_accuracy != null)
-                          Text(
-                            '±${_accuracy!.toStringAsFixed(1)} m',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textMuted,
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _hasCoordinate
-                          ? 'Lat: ${_selectedPoint.latitude.toStringAsFixed(6)} · Long: ${_selectedPoint.longitude.toStringAsFixed(6)}'
-                          : 'Koordinat belum dipilih',
-                      key: const ValueKey('picker-coordinate-preview'),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primary,
                       ),
                     ),
-                    if (_statusMessage != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        _statusMessage!,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.dangerText,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        if (widget.onRequestCurrentGps != null)
-                          OutlinedButton.icon(
-                            onPressed: _locatingGps
-                                ? null
-                                : _useCurrentDeviceGps,
-                            icon: _locatingGps
-                                ? const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.gps_fixed_rounded, size: 16),
-                            label: const Text('Gunakan GPS Terkini'),
-                          ),
-                        TextButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _showManualInput = !_showManualInput;
-                              _statusMessage = null;
-                            });
-                          },
-                          icon: Icon(
-                            _showManualInput
-                                ? Icons.keyboard_arrow_up
-                                : Icons.edit_location_alt_outlined,
-                            size: 16,
-                          ),
-                          label: const Text('Input Koordinat Manual'),
-                        ),
-                      ],
-                    ),
-                    if (_showManualInput) ...[
-                      const SizedBox(height: 8),
-                      Row(
+                    // Kontrol Zoom +/-
+                    Positioned(
+                      right: 12,
+                      top: 12,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            child: TextField(
-                              key: const ValueKey('picker-manual-lat'),
-                              controller: _latController,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                    signed: true,
-                                  ),
-                              onChanged: (_) => setState(() {
-                                _manualDirty = true;
-                                _statusMessage = null;
-                              }),
-                              decoration: const InputDecoration(
-                                labelText: 'Latitude',
-                                isDense: true,
-                                border: OutlineInputBorder(),
-                              ),
+                          Material(
+                            color: AppColors.surface,
+                            elevation: 1,
+                            borderRadius: BorderRadius.circular(10),
+                            child: IconButton(
+                              tooltip: 'Perbesar peta',
+                              icon: const Icon(Icons.add),
+                              onPressed: () => _zoomBy(1),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              key: const ValueKey('picker-manual-lng'),
-                              controller: _lngController,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                    signed: true,
-                                  ),
-                              onChanged: (_) => setState(() {
-                                _manualDirty = true;
-                                _statusMessage = null;
-                              }),
-                              decoration: const InputDecoration(
-                                labelText: 'Longitude',
-                                isDense: true,
-                                border: OutlineInputBorder(),
-                              ),
+                          const SizedBox(height: 6),
+                          Material(
+                            color: AppColors.surface,
+                            elevation: 1,
+                            borderRadius: BorderRadius.circular(10),
+                            child: IconButton(
+                              tooltip: 'Perkecil peta',
+                              icon: const Icon(Icons.remove),
+                              onPressed: () => _zoomBy(-1),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton(
-                            onPressed: () => _applyManualInputs(),
-                            child: const Text('Terapkan'),
                           ),
                         ],
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        key: const ValueKey('picker-confirm-location'),
-                        onPressed: canConfirm ? _confirmAndPop : null,
-                        icon: const Icon(Icons.check_circle_outline, size: 18),
-                        label: const Text('Konfirmasi Lokasi'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-            ),
-          ),
-        ],
+              // Panel koordinat & aksi di bawah peta
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxPanelHeight),
+                child: Container(
+                  width: double.infinity,
+                  decoration: const BoxDecoration(
+                    color: AppColors.surface,
+                    border: Border(top: BorderSide(color: AppColors.border)),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.my_location_rounded,
+                                size: 16,
+                                color: AppColors.primary,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  _hasCoordinate
+                                      ? 'Sumber: ${ReportGpsSource.label(_gpsSource)}'
+                                      : 'Geser peta untuk menentukan titik lokasi',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.text,
+                                  ),
+                                ),
+                              ),
+                              if (_accuracy != null)
+                                Text(
+                                  '±${_accuracy!.toStringAsFixed(1)} m',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _hasCoordinate
+                                ? 'Lat: ${_selectedPoint.latitude.toStringAsFixed(6)} · Long: ${_selectedPoint.longitude.toStringAsFixed(6)}'
+                                : 'Koordinat belum dipilih',
+                            key: const ValueKey('picker-coordinate-preview'),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          if (_statusMessage != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              _statusMessage!,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.dangerText,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (widget.onRequestCurrentGps != null)
+                                OutlinedButton.icon(
+                                  onPressed: _locatingGps
+                                      ? null
+                                      : _useCurrentDeviceGps,
+                                  icon: _locatingGps
+                                      ? const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.gps_fixed_rounded,
+                                          size: 16,
+                                        ),
+                                  label: const Text('Gunakan GPS Terkini'),
+                                ),
+                              TextButton.icon(
+                                onPressed: () {
+                                  if (_showManualInput && _manualDirty) {
+                                    _applyManualInputs(showFeedback: false);
+                                  }
+                                  setState(() {
+                                    _showManualInput = !_showManualInput;
+                                    _statusMessage = null;
+                                  });
+                                },
+                                icon: Icon(
+                                  _showManualInput
+                                      ? Icons.keyboard_arrow_up
+                                      : Icons.edit_location_alt_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('Input Koordinat Manual'),
+                              ),
+                            ],
+                          ),
+                          if (_showManualInput) ...[
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    key: const ValueKey('picker-manual-lat'),
+                                    controller: _latController,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                          signed: true,
+                                        ),
+                                    onChanged: (_) => setState(() {
+                                      _manualDirty = true;
+                                      _statusMessage = null;
+                                    }),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Latitude',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextField(
+                                    key: const ValueKey('picker-manual-lng'),
+                                    controller: _lngController,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                          signed: true,
+                                        ),
+                                    onChanged: (_) => setState(() {
+                                      _manualDirty = true;
+                                      _statusMessage = null;
+                                    }),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Longitude',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                OutlinedButton(
+                                  onPressed: () => _applyManualInputs(),
+                                  child: const Text('Terapkan'),
+                                ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              key: const ValueKey('picker-confirm-location'),
+                              onPressed: canConfirm ? _confirmAndPop : null,
+                              icon: const Icon(
+                                Icons.check_circle_outline,
+                                size: 18,
+                              ),
+                              label: const Text('Konfirmasi Lokasi'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

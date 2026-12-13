@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:aspal/features/auth/auth_module.dart';
 import 'package:aspal/routes/app_routes.dart';
+import 'package:aspal/screens/login_screen.dart';
 import 'package:aspal/screens/register_screen.dart';
 
 void main() {
@@ -54,42 +55,48 @@ void main() {
       expect(find.byKey(const Key('register-name')), findsOneWidget);
       expect(find.byKey(const Key('register-email')), findsOneWidget);
       expect(find.byKey(const Key('register-password')), findsOneWidget);
-      expect(find.byKey(const Key('register-confirm-password')), findsOneWidget);
+      expect(
+        find.byKey(const Key('register-confirm-password')),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('register-submit')), findsOneWidget);
     });
 
-    testWidgets('Validasi form: konfirmasi password tidak cocok memunculkan error',
-        (tester) async {
-      await tester.pumpWidget(buildTestWidget());
-      await tester.pumpAndSettle();
+    testWidgets(
+      'Validasi form: konfirmasi password tidak cocok memunculkan error',
+      (tester) async {
+        await tester.pumpWidget(buildTestWidget());
+        await tester.pumpAndSettle();
 
-      await tester.enterText(
-        find.byKey(const Key('register-name')),
-        'Daffa Valiant',
-      );
-      await tester.enterText(
-        find.byKey(const Key('register-email')),
-        'daffa@aspal.id',
-      );
-      await tester.enterText(
-        find.byKey(const Key('register-password')),
-        'password123',
-      );
-      await tester.enterText(
-        find.byKey(const Key('register-confirm-password')),
-        'berbeda123',
-      );
+        await tester.enterText(
+          find.byKey(const Key('register-name')),
+          'Daffa Valiant',
+        );
+        await tester.enterText(
+          find.byKey(const Key('register-email')),
+          'daffa@aspal.id',
+        );
+        await tester.enterText(
+          find.byKey(const Key('register-password')),
+          'password123',
+        );
+        await tester.enterText(
+          find.byKey(const Key('register-confirm-password')),
+          'berbeda123',
+        );
 
-      await tester.tap(find.byKey(const Key('register-submit')));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('register-submit')));
+        await tester.pumpAndSettle();
 
-      expect(find.text('Konfirmasi password tidak cocok'), findsOneWidget);
-      expect(find.text('Home Screen'), findsNothing);
-      expect(authController.isAuthenticated, isFalse);
-    });
+        expect(find.text('Konfirmasi password tidak cocok'), findsOneWidget);
+        expect(find.text('Home Screen'), findsNothing);
+        expect(authController.isAuthenticated, isFalse);
+      },
+    );
 
-    testWidgets('Registrasi berhasil dan langsung bernavigasi ke Home',
-        (tester) async {
+    testWidgets('Registrasi berhasil dan langsung bernavigasi ke Home', (
+      tester,
+    ) async {
       await tester.pumpWidget(buildTestWidget());
       await tester.pumpAndSettle();
 
@@ -119,8 +126,9 @@ void main() {
       expect(authController.currentUser?.email, equals('daffa@aspal.id'));
     });
 
-    testWidgets('Registrasi gagal saat email sudah terdaftar (duplikat)',
-        (tester) async {
+    testWidgets('Registrasi gagal saat email sudah terdaftar (duplikat)', (
+      tester,
+    ) async {
       await tester.pumpWidget(buildTestWidget());
       await tester.pumpAndSettle();
 
@@ -159,5 +167,66 @@ void main() {
 
       expect(find.text('Login Screen'), findsOneWidget);
     });
+
+    testWidgets(
+      'P2-10 & P3-04: back-stack bersih setelah register dari LoginScreen dan bebas overflow pada lebar 320dp',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final navKey = GlobalKey<NavigatorState>();
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorKey: navKey,
+            initialRoute: AppRoutes.login,
+            routes: {
+              AppRoutes.login: (_) => LoginScreen(controller: authController),
+              AppRoutes.register: (_) =>
+                  RegisterScreen(controller: authController),
+              AppRoutes.home: (_) => const Scaffold(body: Text('Home Screen')),
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Buka Register dari Login lalu daftar -> Home harus menjadi root tanpa Login di back-stack.
+        final toRegisterBtn = find.byKey(const Key('to-register-btn'));
+        await tester.ensureVisible(toRegisterBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(toRegisterBtn);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.enterText(
+          find.byKey(const Key('register-name')),
+          'Pengguna Sempit',
+        );
+        await tester.enterText(
+          find.byKey(const Key('register-email')),
+          'sempit@aspal.id',
+        );
+        await tester.enterText(
+          find.byKey(const Key('register-password')),
+          'password123',
+        );
+        await tester.enterText(
+          find.byKey(const Key('register-confirm-password')),
+          'password123',
+        );
+        final submitBtn = find.byKey(const Key('register-submit'));
+        await tester.ensureVisible(submitBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(submitBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Home Screen'), findsOneWidget);
+        expect(navKey.currentState?.canPop(), isFalse);
+      },
+    );
   });
 }

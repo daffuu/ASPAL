@@ -1,5 +1,7 @@
+import importlib
 import io
 import json
+import logging
 import os
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -8,7 +10,14 @@ import pytest
 from app.core.database import Base, get_db
 from app.core.security import CurrentUser, get_current_user
 from app.main import create_app
-from app.models.tables import FollowupEventTable, FollowupTable, MediaAssetTable, ReportTable, UserTable
+from app.models.tables import (
+    FollowupEventTable,
+    FollowupTable,
+    MediaAssetTable,
+    NotificationOutboxTable,
+    ReportTable,
+    UserTable,
+)
 from app.timeline.router import (
     cleanup_orphan_followup_media,
     get_timeline_media,
@@ -18,6 +27,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.pool import StaticPool
 
 
@@ -663,5 +673,272 @@ def test_b5d_road_condition_follows_server_reception_time_not_client_clock(env):
 
     detail = client.get(f"/api/v1/reports/{report_id}", headers={"x-test-user": user_a}).json()
     assert detail["road_condition"] == "SUDAH_DIPERBAIKI"
+
+
+def test_followup_persists_when_outbox_enqueue_fails_or_db_flushes_error(env, monkeypatch, caplog):
+    # P2-03: Outbox enqueue failure must never roll back followup, event, or uploaded media.
+    client = env["client"]
+    engine = env["engine"]
+    user_a, user_b = env["user_a"], env["user_b"]
+    report_id = _seed_report(engine, user_a, server_report_id="srv-p203")
+    png = _make_png(64, 64)
+
+    timeline_router_mod = importlib.import_module("app.timeline.router")
+
+    # Case 1: Python exception inside enqueue_followup_notifications.
+    def boom_enqueue(*_args, **_kwargs):
+        raise RuntimeError("secret-token-should-not-appear-in-logs")
+
+    monkeypatch.setattr(timeline_router_mod, "enqueue_followup_notifications", boom_enqueue)
+    with caplog.at_level(logging.WARNING, logger="app.timeline.router"):
+        resp1 = client.post(
+            f"/api/v1/reports/{report_id}/followups",
+            data={
+                "data": json.dumps(
+                    {
+                        "followup_id": str(uuid4()),
+                        "road_condition": "SEDANG_DIPERBAIKI",
+                        "note": "Private note text",
+                    }
+                )
+            },
+            files={"photo": ("p1.png", png, "image/png")},
+            headers={"x-test-user": user_b},
+        )
+    assert resp1.status_code == 201
+    fu1_id = resp1.json()["server_followup_id"]
+    assert any("RuntimeError" in rec.message for rec in caplog.records)
+    assert all("secret-token-should-not-appear-in-logs" not in rec.message for rec in caplog.records)
+    assert all("Private note text" not in rec.message for rec in caplog.records)
+
+    with Session(engine) as db:
+        assert db.get(FollowupTable, fu1_id) is not None
+        assert (
+            db.scalar(
+                select(FollowupEventTable).where(FollowupEventTable.server_followup_id == fu1_id)
+            )
+            is not None
+        )
+        media_rows = db.scalars(
+            select(MediaAssetTable).where(MediaAssetTable.entity_id == fu1_id)
+        ).all()
+        assert len(media_rows) == 2
+        assert db.get(ReportTable, report_id).road_condition == "SEDANG_DIPERBAIKI"
+
+    # Case 2: Real DB IntegrityError triggered during flush inside begin_nested().
+    def db_error_enqueue(db, **kwargs):
+        # Violates NOT NULL constraint on firebase_installation_id during inner flush.
+        db.add(
+            NotificationOutboxTable(
+                outbox_id=str(uuid4()),
+                event_id=kwargs["event_id"],
+                recipient_user_id=kwargs["recipient_user_id"],
+                device_id="dev-missing",
+                firebase_installation_id=None,
+                server_report_id=kwargs["server_report_id"],
+                server_followup_id=kwargs["server_followup_id"],
+                road_condition=kwargs["road_condition"],
+            )
+        )
+        return 1
+
+    monkeypatch.setattr(timeline_router_mod, "enqueue_followup_notifications", db_error_enqueue)
+    resp2 = client.post(
+        f"/api/v1/reports/{report_id}/followups",
+        data={
+            "data": json.dumps(
+                {
+                    "followup_id": str(uuid4()),
+                    "road_condition": "SUDAH_DIPERBAIKI",
+                    "note": "Selesai diperbaiki",
+                }
+            )
+        },
+        files={"photo": ("p2.png", png, "image/png")},
+        headers={"x-test-user": user_b},
+    )
+    assert resp2.status_code == 201
+    fu2_id = resp2.json()["server_followup_id"]
+
+    with Session(engine) as db:
+        assert db.get(FollowupTable, fu2_id) is not None
+        assert (
+            db.scalar(
+                select(FollowupEventTable).where(FollowupEventTable.server_followup_id == fu2_id)
+            )
+            is not None
+        )
+        media_rows = db.scalars(
+            select(MediaAssetTable).where(MediaAssetTable.entity_id == fu2_id)
+        ).all()
+        assert len(media_rows) == 2
+        assert db.scalars(select(NotificationOutboxTable)).all() == []
+        assert db.get(ReportTable, report_id).road_condition == "SUDAH_DIPERBAIKI"
+
+
+def test_followup_rejects_unbounded_note_and_invalid_created_at_year(env):
+    # P2-04: Bound followup note length and created_at year to prevent DB DataError 500.
+    client = env["client"]
+    engine = env["engine"]
+    user_a, user_b = env["user_a"], env["user_b"]
+    report_id = _seed_report(engine, user_a, server_report_id="srv-p204")
+
+    # Note > 10000 chars -> 422.
+    over_note = client.post(
+        f"/api/v1/reports/{report_id}/followups",
+        data={
+            "data": json.dumps(
+                {
+                    "followup_id": str(uuid4()),
+                    "road_condition": "MASIH_RUSAK",
+                    "note": "a" * 10001,
+                }
+            )
+        },
+        headers={"x-test-user": user_b},
+    )
+    assert over_note.status_code == 422
+    assert over_note.json()["code"] == "INVALID_FOLLOWUP"
+
+    # Invalid created_at years (<1970 or UTC overflow) -> 422.
+    for bad_ts in (
+        "1969-12-31T23:59:59Z",
+        "0001-01-01T00:00:00Z",
+        "1970-01-01T00:00:00+07:00",
+        "9999-12-31T23:59:59-05:00",
+    ):
+        resp = client.post(
+            f"/api/v1/reports/{report_id}/followups",
+            data={
+                "data": json.dumps(
+                    {
+                        "followup_id": str(uuid4()),
+                        "road_condition": "MASIH_RUSAK",
+                        "created_at": bad_ts,
+                    }
+                )
+            },
+            headers={"x-test-user": user_b},
+        )
+        assert resp.status_code == 422, bad_ts
+        assert resp.json()["code"] == "INVALID_FOLLOWUP"
+
+    # Boundary valid values (note == 10000 chars, created_at year == 1970) -> 201.
+    ok_resp = client.post(
+        f"/api/v1/reports/{report_id}/followups",
+        data={
+            "data": json.dumps(
+                {
+                    "followup_id": str(uuid4()),
+                    "road_condition": "SEDANG_DIPERBAIKI",
+                    "note": "b" * 10000,
+                    "created_at": "1970-01-01T00:00:00Z",
+                }
+            )
+        },
+        headers={"x-test-user": user_b},
+    )
+    assert ok_resp.status_code == 201
+
+
+def test_delete_followup_locks_parent_first_and_handles_stale_data_error_as_404(env, monkeypatch):
+    # P2-07: Consistent lock order (parent -> followup) and StaleDataError -> 404.
+    client = env["client"]
+    engine = env["engine"]
+    user_a, user_b = env["user_a"], env["user_b"]
+    report_id = _seed_report(engine, user_a, server_report_id="srv-p207")
+
+    created = client.post(
+        f"/api/v1/reports/{report_id}/followups",
+        data={
+            "data": json.dumps(
+                {"followup_id": str(uuid4()), "road_condition": "SEDANG_DIPERBAIKI"}
+            )
+        },
+        files={"photo": ("p.png", _make_png(32, 32), "image/png")},
+        headers={"x-test-user": user_b},
+    )
+    assert created.status_code == 201
+    fu_id = created.json()["server_followup_id"]
+    files_before = set(env["tmp_path"].iterdir())
+
+    # Spy on Session.get to verify lock ordering and simulate StaleDataError on flush.
+    get_calls: list[tuple[type, object, object]] = []
+    real_get = Session.get
+    real_flush = Session.flush
+
+    def spy_get(self, entity, ident, *args, **kwargs):
+        get_calls.append((entity, ident, kwargs.get("with_for_update")))
+        return real_get(self, entity, ident, *args, **kwargs)
+
+    def stale_flush(self, *args, **kwargs):
+        if self.deleted:
+            raise StaleDataError("DELETE statement expected 1 row, 0 matched")
+        return real_flush(self, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "get", spy_get)
+    monkeypatch.setattr(Session, "flush", stale_flush)
+
+    stale_resp = client.delete(
+        f"/api/v1/reports/{report_id}/followups/{fu_id}",
+        headers={"x-test-user": user_b},
+    )
+    assert stale_resp.status_code == 404
+    assert stale_resp.json()["code"] == "FOLLOWUP_NOT_FOUND"
+    assert get_calls[:2] == [
+        (ReportTable, report_id, True),
+        (FollowupTable, fu_id, True),
+    ]
+    # Rolled-back stale delete must not discard media files.
+    assert set(env["tmp_path"].iterdir()) == files_before
+
+    # Restore normal flush: first delete returns 200, second delete returns 404.
+    monkeypatch.setattr(Session, "flush", real_flush)
+    first_del = client.delete(
+        f"/api/v1/reports/{report_id}/followups/{fu_id}",
+        headers={"x-test-user": user_b},
+    )
+    assert first_del.status_code == 200
+    assert first_del.json()["deleted"] is True
+
+    second_del = client.delete(
+        f"/api/v1/reports/{report_id}/followups/{fu_id}",
+        headers={"x-test-user": user_b},
+    )
+    assert second_del.status_code == 404
+    assert second_del.json()["code"] == "FOLLOWUP_NOT_FOUND"
+
+
+def test_me_history_rejects_malformed_cursors(env):
+    # P3-07: Cursor prefix must be valid ISO-8601 datetime and suffix must start with r: or f:.
+    client = env["client"]
+    user_a = env["user_a"]
+
+    for bad_cursor in (
+        "garbage",
+        "not-a-timestamp|r:srv-1",
+        "2026-12-11T08:00:00+00:00|x:srv-1",
+        "2026-12-11T08:00:00+00:00|r:",
+        "2026-12-11T08:00:00+00:00|f:",
+        "|r:srv-1",
+    ):
+        resp = client.get(
+            "/api/v1/me/history",
+            params={"cursor": bad_cursor},
+            headers={"x-test-user": user_a},
+        )
+        assert resp.status_code == 422, bad_cursor
+        assert resp.json()["code"] == "INVALID_CURSOR"
+
+    for ok_cursor in (
+        "2026-12-11T08:00:00+00:00|r:srv-1",
+        "2026-12-11T08:00:00+00:00|f:fu-1",
+    ):
+        resp = client.get(
+            "/api/v1/me/history",
+            params={"cursor": ok_cursor},
+            headers={"x-test-user": user_a},
+        )
+        assert resp.status_code == 200, ok_cursor
 
 

@@ -272,6 +272,48 @@ void main() {
     expect(await outside.exists(), isTrue);
   });
 
+  test('media non-JPEG/PNG berukuran <= 2 MB tetap dikonversi ke PNG valid dan thumbnail berhasil', () async {
+    // Uncompressed 4 × 4, 24-bit BMP (102 bytes <= 2 MB, bukan JPEG/PNG).
+    const side = 4;
+    final smallBmp = Uint8List(54 + side * side * 3);
+    final header = ByteData.sublistView(smallBmp);
+    smallBmp.setAll(0, [0x42, 0x4d]);
+    for (final (offset, value) in [
+      (2, smallBmp.length),
+      (10, 54),
+      (14, 40),
+      (18, side),
+      (22, side),
+    ]) {
+      header.setUint32(offset, value, Endian.little);
+    }
+    header.setUint16(26, 1, Endian.little);
+    header.setUint16(28, 24, Endian.little);
+    for (var i = 54; i < smallBmp.length; i++) {
+      smallBmp[i] = (i * 17) & 0xFF;
+    }
+
+    expect(smallBmp.length, lessThanOrEqualTo(ReportPhotos.limit));
+    final prepared = await photos.prepare(smallBmp);
+    expect(prepared.length, inInclusiveRange(8, ReportPhotos.limit));
+    expect(prepared.sublist(0, 8), const [
+      0x89,
+      0x50,
+      0x4E,
+      0x47,
+      0x0D,
+      0x0A,
+      0x1A,
+      0x0A,
+    ]);
+    expect(await photos.prepare(png), same(png));
+
+    final persisted = await photos.persist(prepared);
+    final thumbPath = await photos.thumbnail(persisted.path);
+    expect(thumbPath, isNotNull);
+    expect(await File(thumbPath!).exists(), isTrue);
+  });
+
   test('picker dibatalkan dan galeri tidak mengakses GPS', () async {
     var locations = 0;
     final gallery = ReportCapture(

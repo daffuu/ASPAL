@@ -52,6 +52,8 @@ class _TimelineTabState extends State<TimelineTab> {
   DateTime? _lastSyncedAt;
   bool _loading = true;
   bool _loadingMore = false;
+  bool _openingDetail = false;
+  int _requestSeq = 0;
   String? _error;
   String? _loadMoreError;
   Map<String, String>? _authHeaders;
@@ -88,43 +90,62 @@ class _TimelineTabState extends State<TimelineTab> {
     }
   }
 
-  Future<void> _refreshAuthHeaders() async {
+  Future<Map<String, String>?> _fetchAuthHeaders() async {
     final provider = widget.getAccessToken;
-    if (provider == null) return;
-    final token = await provider();
+    if (provider == null) return null;
+    try {
+      final token = await provider();
+      if (token == null || token.isEmpty) return null;
+      return {'Authorization': 'Bearer $token'};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _refreshAuthHeaders() async {
+    if (widget.getAccessToken == null) return;
+    final headers = await _fetchAuthHeaders();
     if (!mounted) return;
-    _authHeaders = token != null && token.isNotEmpty
-        ? {'Authorization': 'Bearer $token'}
-        : null;
+    _authHeaders = headers;
   }
 
   Future<void> _loadFirstPage() async {
+    final seq = ++_requestSeq;
     if (_posts.isEmpty) {
       setState(() {
         _loading = true;
+        _loadingMore = false;
         _error = null;
       });
+    } else if (_loadingMore) {
+      setState(() => _loadingMore = false);
     }
     try {
       await _refreshAuthHeaders();
+      if (!mounted || seq != _requestSeq) return;
       final page = await widget.timelineRepository.fetchTimeline(
         filter: _filter,
         limit: _pageLimit,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
+      // Segarkan header setelah request selesai bila HttpApiClient merotasi JWT.
+      await _refreshAuthHeaders();
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _posts = page.items;
         _nextCursor = page.nextCursor;
         _fromCache = page.fromCache;
         _lastSyncedAt = page.lastSyncedAt;
         _loading = false;
+        _loadingMore = false;
         _error = null;
         _loadMoreError = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _loading = false;
+        _loadingMore = false;
         _error = formatErrorMessage(
           e,
           fallback: 'Gagal memuat timeline laporan.',
@@ -136,6 +157,7 @@ class _TimelineTabState extends State<TimelineTab> {
   Future<void> _loadMore() async {
     final cursor = _nextCursor;
     if (cursor == null || _loadingMore) return;
+    final seq = ++_requestSeq;
     setState(() {
       _loadingMore = true;
       _loadMoreError = null;
@@ -146,7 +168,9 @@ class _TimelineTabState extends State<TimelineTab> {
         cursor: cursor,
         limit: _pageLimit,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
+      await _refreshAuthHeaders();
+      if (!mounted || seq != _requestSeq) return;
       final existingIds = _posts.map((p) => p.serverReportId).toSet();
       final appended = [
         ..._posts,
@@ -161,7 +185,7 @@ class _TimelineTabState extends State<TimelineTab> {
         _loadingMore = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _loadingMore = false;
         _loadMoreError = formatErrorMessage(
@@ -173,27 +197,38 @@ class _TimelineTabState extends State<TimelineTab> {
   }
 
   Future<void> _openDetail(FeedPost post) async {
+    if (_openingDetail) return;
     if (widget.onOpenDetail != null) {
       widget.onOpenDetail!(post);
       return;
     }
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => PublicReportDetailScreen(
-          serverReportId: post.serverReportId,
-          timelineRepository: widget.timelineRepository,
-          followupRepository: widget.followupRepository,
-          currentUserId: widget.currentUserId,
-          initialPost: post,
-          authHeaders: _authHeaders,
-          tileProvider: widget.tileProvider,
-          pickPhotoBytes: widget.pickPhotoBytes,
+    _openingDetail = true;
+    try {
+      await _refreshAuthHeaders();
+      if (!mounted) return;
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => PublicReportDetailScreen(
+            serverReportId: post.serverReportId,
+            timelineRepository: widget.timelineRepository,
+            followupRepository: widget.followupRepository,
+            currentUserId: widget.currentUserId,
+            initialPost: post,
+            authHeaders: _authHeaders,
+            loadAuthHeaders: widget.getAccessToken == null
+                ? null
+                : _fetchAuthHeaders,
+            tileProvider: widget.tileProvider,
+            pickPhotoBytes: widget.pickPhotoBytes,
+          ),
         ),
-      ),
-    );
-    if (mounted) {
-      await _loadFirstPage();
+      );
+      if (mounted) {
+        await _loadFirstPage();
+      }
+    } finally {
+      _openingDetail = false;
     }
   }
 
@@ -544,7 +579,7 @@ class _TimelinePostCard extends StatelessWidget {
             children: [
               TimelinePhoto(
                 thumbnailPath: post.thumbnailPath,
-                remoteUrl: post.photoUrl,
+                remoteUrl: post.thumbnailUrl ?? post.photoUrl,
                 authHeaders: authHeaders,
                 width: 84,
                 height: 84,

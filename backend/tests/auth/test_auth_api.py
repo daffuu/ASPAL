@@ -20,6 +20,7 @@ from app.modules.auth import (
     REFRESH_TOKEN_EXPIRE_DAYS,
     hash_refresh_token,
 )
+from app.modules.auth.security import decode_access_token, ensure_utc
 
 
 class MutableClock:
@@ -380,3 +381,84 @@ def test_profile_update_password_change_and_two_account_isolation(auth_env):
         json={"email": "a@aspal.id", "password": "PasswordBaru999!"},
     )
     assert new_login.status_code == 200
+
+
+def test_auth_timestamps_truncate_microseconds_for_datetime0_consistency():
+    # P2-06: AuthService._now() truncates microseconds so MySQL DATETIME(0) round-trips without drift.
+    clock = MutableClock(datetime(2026, 12, 12, 10, 20, 30, 987654, tzinfo=timezone.utc))
+    engine = _create_test_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(bind=engine)
+    SessionFactory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    app = create_app(now_fn=clock.now)
+
+    def override_get_db():
+        db = SessionFactory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    try:
+        with TestClient(app) as client:
+            reg = client.post(
+                "/api/v1/auth/register",
+                json={
+                    "display_name": "Micro User",
+                    "email": "micro@aspal.id",
+                    "password": "Password123!",
+                },
+            )
+            assert reg.status_code == 201
+            reg_body = reg.json()
+
+            created_dt = datetime.fromisoformat(reg_body["user"]["created_at"])
+            updated_dt = datetime.fromisoformat(reg_body["user"]["updated_at"])
+            token_exp_dt = datetime.fromisoformat(reg_body["token_expires_at"])
+            offline_exp_dt = datetime.fromisoformat(reg_body["offline_session_expires_at"])
+            assert created_dt.microsecond == 0
+            assert updated_dt.microsecond == 0
+            assert token_exp_dt.microsecond == 0
+            assert offline_exp_dt.microsecond == 0
+
+            # JWT exp matches token_expires_at to the exact second.
+            claims = decode_access_token(reg_body["access_token"], now=clock.now())
+            assert datetime.fromtimestamp(claims["exp"], tz=timezone.utc) == token_exp_dt
+
+            # DB columns also store microsecond=0 (no DATETIME(0) rounding drift).
+            with SessionFactory() as db:
+                user_row = db.query(UserTable).filter(UserTable.email == "micro@aspal.id").one()
+                ses_row = (
+                    db.query(UserSessionTable)
+                    .filter(UserSessionTable.user_id == user_row.user_id)
+                    .one()
+                )
+                assert ensure_utc(user_row.created_at).microsecond == 0
+                assert ensure_utc(user_row.updated_at).microsecond == 0
+                assert ensure_utc(ses_row.created_at).microsecond == 0
+                assert ensure_utc(ses_row.expires_at).microsecond == 0
+                assert ensure_utc(ses_row.expires_at) == offline_exp_dt
+
+            # Advance clock with non-zero microseconds and verify refresh & profile update.
+            clock.current = clock.current + timedelta(minutes=5, microseconds=765432)
+            refreshed = client.post(
+                "/api/v1/auth/refresh",
+                json={"refresh_token": reg_body["refresh_token"]},
+            )
+            assert refreshed.status_code == 200
+            ref_body = refreshed.json()
+            assert ref_body["offline_session_expires_at"] == reg_body["offline_session_expires_at"]
+            assert datetime.fromisoformat(ref_body["token_expires_at"]).microsecond == 0
+
+            patched = client.patch(
+                "/api/v1/auth/me",
+                headers=_auth_header(ref_body["access_token"]),
+                json={"display_name": "Micro Updated"},
+            )
+            assert patched.status_code == 200
+            assert datetime.fromisoformat(patched.json()["updated_at"]).microsecond == 0
+    finally:
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()

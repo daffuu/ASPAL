@@ -23,62 +23,71 @@ class SyncOrchestrator {
   StreamSubscription<QueueState>? _queueSub;
   StreamSubscription<SessionSnapshot?>? _sessionSub;
   Timer? _debounceTimer;
+  Future<void>? _lastNotificationFuture;
   bool _hadActiveQueue = false;
   String? _activeUserId;
 
-  void start() {
-    _reachabilitySub ??= _connectivityPort.reachabilityChanges.listen((
-      reachable,
-    ) {
-      if (reachable) {
-        scheduleTrigger();
-      }
-    });
-
-    _sessionSub ??= _sessionPort.sessionChanges.listen((session) {
-      if (session == null || !session.isAuthenticated) {
-        final previous = _activeUserId;
-        _activeUserId = null;
-        if (previous != null) {
-          unawaited(pauseOnLogoutOrExpired(previous).catchError((_) {}));
+  void start({bool enableTriggers = true}) {
+    if (enableTriggers) {
+      _reachabilitySub ??= _connectivityPort.reachabilityChanges.listen((
+        reachable,
+      ) {
+        if (reachable) {
+          scheduleTrigger();
         }
-      } else {
-        _activeUserId = session.userId;
-        unawaited(_syncPort.resume(session.userId).catchError((_) {}));
-      }
-    });
+      });
 
-    _queueSub ??= _syncPort.queueStateChanges.listen((state) {
-      if (state.pendingCount > 0 || state.sendingCount > 0) {
-        _hadActiveQueue = true;
-      } else if (_hadActiveQueue &&
-          state.pendingCount == 0 &&
-          state.sendingCount == 0) {
-        _hadActiveQueue = false;
-        final sent = state.batchSentCount;
-        final failed = state.batchFailedCount > 0
-            ? state.batchFailedCount
-            : state.failedCount;
-        final String body;
-        if (failed > 0 && sent > 0) {
-          body = '$sent item terkirim, $failed item gagal dikirim.';
-        } else if (failed > 0) {
-          body = 'Sinkronisasi selesai dengan $failed item gagal.';
-        } else if (sent > 0) {
-          body = '$sent item berhasil disinkronkan.';
+      _sessionSub ??= _sessionPort.sessionChanges.listen((session) {
+        if (session == null || !session.isAuthenticated) {
+          final previous = _activeUserId;
+          _activeUserId = null;
+          if (previous != null) {
+            unawaited(pauseOnLogoutOrExpired(previous).catchError((_) {}));
+          }
         } else {
-          body = 'Seluruh antrean berhasil disinkronkan.';
+          _activeUserId = session.userId;
+          unawaited(_syncPort.resume(session.userId).catchError((_) {}));
         }
-        unawaited(
-          _notificationService
-              .showSyncBatchNotification(
-                title: 'Sinkronisasi ASPAL',
-                body: body,
-              )
-              .catchError((_) => false),
-        );
+      });
+    }
+
+    _queueSub ??= _syncPort.queueStateChanges.listen(_handleQueueState);
+  }
+
+  void _handleQueueState(QueueState state) {
+    if (state.pendingCount > 0 || state.sendingCount > 0) {
+      _hadActiveQueue = true;
+    } else if (_hadActiveQueue &&
+        state.pendingCount == 0 &&
+        state.sendingCount == 0) {
+      _hadActiveQueue = false;
+      final sent = state.batchSentCount;
+      final failed = state.batchFailedCount;
+      final String body;
+      if (failed > 0 && sent > 0) {
+        body = '$sent item terkirim, $failed item gagal dikirim.';
+      } else if (failed > 0) {
+        body = 'Sinkronisasi selesai dengan $failed item gagal.';
+      } else if (sent > 0) {
+        body = '$sent item berhasil disinkronkan.';
+      } else {
+        body = 'Seluruh antrean berhasil disinkronkan.';
       }
-    });
+      final future = _notificationService
+          .showSyncBatchNotification(title: 'Sinkronisasi ASPAL', body: body)
+          .catchError((_) => false);
+      _lastNotificationFuture = future;
+      unawaited(future);
+    }
+  }
+
+  /// Menunggu pengiriman notifikasi batch yang sedang berjalan (dipakai WorkManager).
+  Future<void> drainNotifications() async {
+    await Future<void>.delayed(Duration.zero);
+    final pending = _lastNotificationFuture;
+    if (pending != null) {
+      await pending;
+    }
   }
 
   void scheduleTrigger() {

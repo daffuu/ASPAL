@@ -53,10 +53,10 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyBCeIxd4TZ8DSE7pDvl8VGlKIDo3CMpCQQ',
-    appId: '1:217557234038:android:4b6c349275865852f1ca57',
-    messagingSenderId: '217557234038',
-    projectId: 'notifikasi-2411522037',
-    storageBucket: 'notifikasi-2411522037.firebasestorage.app',
+    apiKey: 'AIzaSyD_czwvsbTag5JtCm4WOq9qI_dHkONvpWs',
+    appId: '1:806659428883:android:49ad6b36b423241c45a5e6',
+    messagingSenderId: '806659428883',
+    projectId: 'aspal-fcm-2411523004',
+    storageBucket: 'aspal-fcm-2411523004.firebasestorage.app',
   );
 }

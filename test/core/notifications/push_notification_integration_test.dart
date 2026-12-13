@@ -34,6 +34,7 @@ class _LaunchStubGateway implements LocalNotificationGateway {
 
   String? launchPayload;
   final List<NotificationMessage> shown = [];
+  int cancelAllCount = 0;
 
   @override
   Future<bool> initialize({
@@ -63,7 +64,9 @@ class _LaunchStubGateway implements LocalNotificationGateway {
   Future<void> cancel(int id) async {}
 
   @override
-  Future<void> cancelAll() async {}
+  Future<void> cancelAll() async {
+    cancelAllCount++;
+  }
 
   @override
   Future<String?> getLaunchNotificationPayload() async => launchPayload;
@@ -464,6 +467,55 @@ void main() {
       await connectivity.dispose();
       await session.dispose();
     });
+
+    test('P1-06: offline start -> foreground reconnect invokes onRequestFid once and registers device', () async {
+      final api = _CapturingApiClient();
+      final session = FakeSessionPort(
+        initialSession: TestFixtures.sessionUserA(),
+      );
+      final connectivity = FakeConnectivityPort(initialReachable: false);
+      final fidNotifier = ValueNotifier<String?>(null);
+      var fidRequestCalls = 0;
+      var networkOnline = false;
+
+      final service = DeviceRegistrationService(
+        apiClient: api,
+        sessionPort: session,
+        connectivityPort: connectivity,
+        deviceIdProvider: () async => 'device-uuid-p106',
+        installationIdListenable: fidNotifier,
+        openDatabase: () => appDb.database,
+        onRequestFid: () async {
+          fidRequestCalls++;
+          if (networkOnline) {
+            fidNotifier.value = 'fid-recovered-online';
+          }
+        },
+      );
+
+      service.start();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(fidRequestCalls, 1);
+      expect(api.requests, isEmpty);
+
+      // Foreground reconnect without leaving app -> retries FID request & registers device.
+      networkOnline = true;
+      connectivity.setReachable(true);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+
+      expect(fidRequestCalls, 2);
+      expect(api.requests, hasLength(1));
+      expect(api.requests.single.$1, 'PUT');
+      expect(api.requests.single.$2, '/me/devices');
+      expect(
+        (api.requests.single.$3 as Map)['firebase_installation_id'],
+        'fid-recovered-online',
+      );
+
+      await service.dispose();
+      await connectivity.dispose();
+      await session.dispose();
+    });
   });
 
   group('FCM + Polling deduplication & offline logout privacy', () {
@@ -557,7 +609,7 @@ void main() {
       expect(gateway.shown, hasLength(1));
       expect(
         gateway.shown.single.payload,
-        'report:83c418a4-a189-4453-8530-0a1453933559',
+        'report:83c418a4-a189-4453-8530-0a1453933559|${TestFixtures.userAId}',
       );
 
       // 2. Subsequent polling refreshes cache but does NOT notify again.
@@ -818,6 +870,372 @@ void main() {
           () => dedup.isSeen(userId: 'usr-default-001', eventId: 'ev-nav'),
         );
         expect(seen, isTrue);
+      },
+    );
+
+    testWidgets(
+      'P1-02: cold-start FCM tap before Splash restores auth is queued and opens after reaching Home',
+      (tester) async {
+        const reportUuid = '83c418a4-a189-4453-8530-0a1453933559';
+        FlutterSecureStorage.setMockInitialValues({});
+        final repo = AuthRepositoryImpl(
+          localDataSource: AuthLocalDataSourceImpl(
+            secureStorageService: SecureStorageService(),
+            profileCacheService: ProfileCacheService(),
+          ),
+          remoteDataSource: MockAuthRemoteDataSource(
+            networkDelay: Duration.zero,
+          ),
+        );
+        // Persisted session on disk, but AuthController has NOT initialized yet (cold start).
+        await tester.runAsync(() async {
+          await appDb.database;
+          await repo.login(email: 'zaki@aspal.id', password: 'password123');
+        });
+        final controller = AuthController(authRepository: repo);
+        expect(controller.isAuthenticated, isFalse);
+        expect(controller.isInitializingAuth, isTrue);
+
+        AuthModule.init(customRepository: repo, customController: controller);
+        addTearDown(() async {
+          controller.dispose();
+          await repo.dispose();
+          AuthModule.reset();
+        });
+
+        final detailApi = FakeApiClient()
+          ..onRequest = (method, reqPath) {
+            return const ApiResponse(
+              statusCode: 200,
+              data: {
+                'server_report_id': reportUuid,
+                'report_id': reportUuid,
+                'user_id': 'usr-default-001',
+                'display_name': 'Zaki Alfurqani',
+                'category': 'Lubang',
+                'severity': 'Parah',
+                'description': 'Cold start report',
+                'region_name': null,
+                'latitude': -0.9471,
+                'longitude': 100.3543,
+                'gps_source': 'camera',
+                'gps_accuracy': 3.0,
+                'photo_url': null,
+                'thumbnail_url': null,
+                'road_condition': 'MASIH_RUSAK',
+                'followup_count': 0,
+                'created_at': '2026-12-13T08:00:00Z',
+                'followups': <Object>[],
+              },
+            );
+          };
+        AppModules.timeline = TimelineModule(
+          database: appDb,
+          api: detailApi,
+          session: AuthModule.sessionPort,
+          quota: FakeStorageQuotaPort(),
+          sync: FakeSyncPort(),
+          notifier: FakeNotificationPort(),
+        );
+
+        final dedup = NotificationDedupStore(() => appDb.database);
+        final router = ReportNotificationRouter(
+          dedupStore: dedup,
+          currentUserIdProvider: () =>
+              AuthModule.controller.currentUser?.userId,
+          isAuthenticatedProvider: () => AuthModule.controller.isAuthenticated,
+          isAuthInitializingProvider: () =>
+              AuthModule.controller.isInitializingAuth,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorObservers: [router],
+            initialRoute: AppRoutes.splash,
+            routes: {
+              AppRoutes.splash: (ctx) => Scaffold(
+                body: TextButton(
+                  onPressed: () =>
+                      Navigator.pushReplacementNamed(ctx, AppRoutes.home),
+                  child: const Text('FinishSplash'),
+                ),
+              ),
+              AppRoutes.home: (_) => const Scaffold(body: Text('Home')),
+            },
+          ),
+        );
+
+        // Cold-start tap arrives BEFORE Splash finishes auth initialization.
+        router.opened(
+          const RemoteMessage(
+            messageId: 'msg-cold-start',
+            data: {
+              'type': 'report_update',
+              'server_report_id': reportUuid,
+              'server_followup_id': 'srv-fu-cold',
+              'event_id': 'ev-cold-start',
+              'target_user_id': 'usr-default-001',
+            },
+          ),
+        );
+        await tester.pump();
+        expect(find.byType(PublicReportDetailScreen), findsNothing);
+
+        // Splash restores session and navigates to Home.
+        await tester.runAsync(() => controller.initialize());
+        await tester.tap(find.text('FinishSplash'));
+        // Pump frame so NavigatorObserver.didChangeTop post-frame callback triggers flush().
+        await tester.pump();
+        for (
+          var i = 0;
+          i < 8 && find.byType(PublicReportDetailScreen).evaluate().isEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+
+        expect(detailApi.calls, contains('GET /reports/$reportUuid'));
+        expect(find.byType(PublicReportDetailScreen), findsOneWidget);
+        final seen = await tester.runAsync(
+          () =>
+              dedup.isSeen(userId: 'usr-default-001', eventId: 'ev-cold-start'),
+        );
+        expect(seen, isTrue);
+      },
+    );
+
+    testWidgets(
+      'P1-03: sequential notification tap while detail screen is already open navigates to second report',
+      (tester) async {
+        const reportUuid1 = '83c418a4-a189-4453-8530-0a1453933559';
+        const reportUuid2 = '94d529b5-b290-4564-9641-1b2564044660';
+        FlutterSecureStorage.setMockInitialValues({});
+        final repo = AuthRepositoryImpl(
+          localDataSource: AuthLocalDataSourceImpl(
+            secureStorageService: SecureStorageService(),
+            profileCacheService: ProfileCacheService(),
+          ),
+          remoteDataSource: MockAuthRemoteDataSource(
+            networkDelay: Duration.zero,
+          ),
+        );
+        final controller = AuthController(authRepository: repo);
+        await tester.runAsync(() async {
+          await appDb.database;
+          await controller.login('zaki@aspal.id', 'password123');
+        });
+        AuthModule.init(customRepository: repo, customController: controller);
+        addTearDown(() async {
+          controller.dispose();
+          await repo.dispose();
+          AuthModule.reset();
+        });
+
+        final detailApi = FakeApiClient()
+          ..onRequest = (method, reqPath) {
+            final id = reqPath.endsWith(reportUuid2)
+                ? reportUuid2
+                : reportUuid1;
+            return ApiResponse(
+              statusCode: 200,
+              data: {
+                'server_report_id': id,
+                'report_id': id,
+                'user_id': 'usr-default-001',
+                'display_name': 'Zaki Alfurqani',
+                'category': 'Lubang',
+                'severity': 'Parah',
+                'description': id == reportUuid2
+                    ? 'Laporan Kedua'
+                    : 'Laporan Pertama',
+                'region_name': null,
+                'latitude': -0.9471,
+                'longitude': 100.3543,
+                'gps_source': 'camera',
+                'gps_accuracy': 3.0,
+                'photo_url': null,
+                'thumbnail_url': null,
+                'road_condition': 'SEDANG_DIPERBAIKI',
+                'followup_count': 0,
+                'created_at': '2026-12-13T08:00:00Z',
+                'followups': <Object>[],
+              },
+            );
+          };
+        AppModules.timeline = TimelineModule(
+          database: appDb,
+          api: detailApi,
+          session: AuthModule.sessionPort,
+          quota: FakeStorageQuotaPort(),
+          sync: FakeSyncPort(),
+          notifier: FakeNotificationPort(),
+        );
+
+        final router = ReportNotificationRouter(
+          currentUserIdProvider: () =>
+              AuthModule.controller.currentUser?.userId,
+          isAuthenticatedProvider: () => AuthModule.controller.isAuthenticated,
+          isAuthInitializingProvider: () =>
+              AuthModule.controller.isInitializingAuth,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorObservers: [router],
+            initialRoute: AppRoutes.splash,
+            routes: {
+              AppRoutes.splash: (ctx) => Scaffold(
+                body: TextButton(
+                  onPressed: () =>
+                      Navigator.pushReplacementNamed(ctx, AppRoutes.home),
+                  child: const Text('GoHome'),
+                ),
+              ),
+              AppRoutes.home: (_) => const Scaffold(body: Text('Home')),
+            },
+          ),
+        );
+        await tester.tap(find.text('GoHome'));
+        await tester.pumpAndSettle();
+
+        // Tap 1 opens report 1.
+        await tester.runAsync(() async {
+          router.local('report:$reportUuid1|usr-default-001');
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(detailApi.calls, contains('GET /reports/$reportUuid1'));
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is PublicReportDetailScreen &&
+                w.serverReportId == reportUuid1,
+          ),
+          findsOneWidget,
+        );
+
+        // Tap 2 arrives while report 1 is STILL open -> must NOT be blocked by _opening!
+        await tester.runAsync(() async {
+          router.local('report:$reportUuid2|usr-default-001');
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(detailApi.calls, contains('GET /reports/$reportUuid2'));
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is PublicReportDetailScreen &&
+                w.serverReportId == reportUuid2,
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'P1-07: local payload encodes targetUserId, blocks cross-account tap, and logout cancels notifications',
+      (tester) async {
+        const reportUuid = '83c418a4-a189-4453-8530-0a1453933559';
+        final gateway = _LaunchStubGateway();
+        final localNotifications = LocalNotificationService(
+          gateway: gateway,
+          isAndroidPlatform: () => true,
+        );
+        await localNotifications.initialize();
+        final portAdapter = LocalNotificationPortAdapter(
+          localNotifications,
+          userIdProvider: () => TestFixtures.userAId,
+        );
+
+        final notified = await portAdapter.notify('ev-p107', {
+          'server_followup_id': 'srv-fu-p107',
+          'server_report_id': reportUuid,
+          'title': 'Tindak Lanjut Baru',
+          'body': 'Pembaruan laporan',
+        });
+        expect(notified, isTrue);
+        expect(
+          gateway.shown.single.payload,
+          'report:$reportUuid|${TestFixtures.userAId}',
+        );
+
+        // Cancel all notifications on logout.
+        await localNotifications.cancelAll();
+        expect(gateway.cancelAllCount, 1);
+
+        // Login as Account B (zaki@aspal.id -> usr-default-001 != TestFixtures.userAId).
+        FlutterSecureStorage.setMockInitialValues({});
+        final repo = AuthRepositoryImpl(
+          localDataSource: AuthLocalDataSourceImpl(
+            secureStorageService: SecureStorageService(),
+            profileCacheService: ProfileCacheService(),
+          ),
+          remoteDataSource: MockAuthRemoteDataSource(
+            networkDelay: Duration.zero,
+          ),
+        );
+        final controller = AuthController(authRepository: repo);
+        await tester.runAsync(() async {
+          await appDb.database;
+          await controller.login('zaki@aspal.id', 'password123');
+        });
+        AuthModule.init(customRepository: repo, customController: controller);
+        addTearDown(() async {
+          controller.dispose();
+          await repo.dispose();
+          AuthModule.reset();
+        });
+
+        final detailApi = FakeApiClient();
+        AppModules.timeline = TimelineModule(
+          database: appDb,
+          api: detailApi,
+          session: AuthModule.sessionPort,
+          quota: FakeStorageQuotaPort(),
+          sync: FakeSyncPort(),
+          notifier: FakeNotificationPort(),
+        );
+
+        final router = ReportNotificationRouter(
+          currentUserIdProvider: () =>
+              AuthModule.controller.currentUser?.userId,
+          isAuthenticatedProvider: () => AuthModule.controller.isAuthenticated,
+          isAuthInitializingProvider: () =>
+              AuthModule.controller.isInitializingAuth,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorObservers: [router],
+            initialRoute: AppRoutes.splash,
+            routes: {
+              AppRoutes.splash: (ctx) => Scaffold(
+                body: TextButton(
+                  onPressed: () =>
+                      Navigator.pushReplacementNamed(ctx, AppRoutes.home),
+                  child: const Text('GoHome'),
+                ),
+              ),
+              AppRoutes.home: (_) => const Scaffold(body: Text('Home')),
+            },
+          ),
+        );
+        await tester.tap(find.text('GoHome'));
+        await tester.pumpAndSettle();
+
+        // Tap Account A's payload while Account B is logged in -> MUST be ignored!
+        await tester.runAsync(() async {
+          router.local(gateway.shown.single.payload);
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        });
+        await tester.pumpAndSettle();
+        expect(detailApi.calls, isEmpty);
+        expect(find.byType(PublicReportDetailScreen), findsNothing);
       },
     );
   });

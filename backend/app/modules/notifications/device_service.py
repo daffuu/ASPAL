@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import ApiAppException
@@ -70,60 +71,80 @@ def register_device(
 ) -> UserDeviceTable:
     """Registers or updates an active device binding for the authenticated user."""
     current_time = ensure_utc(now or utc_now())
+    max_retries = 2
 
-    # Enforce 1 active installation -> 1 account even if a previous device_id row held this FID.
-    conflicting = db.scalars(
-        select(UserDeviceTable).where(
-            UserDeviceTable.firebase_installation_id == payload.firebase_installation_id,
-            UserDeviceTable.device_id != payload.device_id,
-        )
-    ).all()
-    for other in conflicting:
-        fail_pending_outbox_for_device(
-            db,
-            device_id=other.device_id,
-            recipient_user_id=other.user_id,
-            reason="INSTALLATION_REBOUND",
-            now=current_time,
-        )
-        db.delete(other)
-    if conflicting:
-        db.flush()
+    for attempt in range(max_retries + 1):
+        try:
+            device = db.get(UserDeviceTable, payload.device_id)
+            if (
+                device is not None
+                and device.user_id != user_id
+                and device.is_active
+                and device.firebase_installation_id != payload.firebase_installation_id
+            ):
+                raise ApiAppException(
+                    403,
+                    "FORBIDDEN",
+                    "Tidak diizinkan mengambil alih perangkat aktif milik pengguna lain.",
+                )
 
-    device = db.get(UserDeviceTable, payload.device_id)
-    if device is not None:
-        if device.user_id != user_id:
-            fail_pending_outbox_for_device(
-                db,
-                device_id=device.device_id,
-                recipient_user_id=device.user_id,
-                reason="DEVICE_ACCOUNT_SWITCHED",
-                now=current_time,
-            )
-        device.user_id = user_id
-        device.session_id = session_id
-        device.firebase_installation_id = payload.firebase_installation_id
-        device.platform = payload.platform
-        device.is_active = True
-        device.last_seen_at = current_time
-        device.updated_at = current_time
-    else:
-        device = UserDeviceTable(
-            device_id=payload.device_id,
-            user_id=user_id,
-            session_id=session_id,
-            firebase_installation_id=payload.firebase_installation_id,
-            platform=payload.platform,
-            is_active=True,
-            created_at=current_time,
-            updated_at=current_time,
-            last_seen_at=current_time,
-        )
-        db.add(device)
+            # Enforce 1 active installation -> 1 account even if a previous device_id row held this FID.
+            conflicting = db.scalars(
+                select(UserDeviceTable).where(
+                    UserDeviceTable.firebase_installation_id == payload.firebase_installation_id,
+                    UserDeviceTable.device_id != payload.device_id,
+                )
+            ).all()
+            for other in conflicting:
+                fail_pending_outbox_for_device(
+                    db,
+                    device_id=other.device_id,
+                    recipient_user_id=other.user_id,
+                    reason="INSTALLATION_REBOUND",
+                    now=current_time,
+                )
+                db.delete(other)
+            if conflicting:
+                db.flush()
 
-    db.commit()
-    db.refresh(device)
-    return device
+            if device is not None:
+                if device.user_id != user_id:
+                    fail_pending_outbox_for_device(
+                        db,
+                        device_id=device.device_id,
+                        recipient_user_id=device.user_id,
+                        reason="DEVICE_ACCOUNT_SWITCHED",
+                        now=current_time,
+                    )
+                device.user_id = user_id
+                device.session_id = session_id
+                device.firebase_installation_id = payload.firebase_installation_id
+                device.platform = payload.platform
+                device.is_active = True
+                device.last_seen_at = current_time
+                device.updated_at = current_time
+            else:
+                device = UserDeviceTable(
+                    device_id=payload.device_id,
+                    user_id=user_id,
+                    session_id=session_id,
+                    firebase_installation_id=payload.firebase_installation_id,
+                    platform=payload.platform,
+                    is_active=True,
+                    created_at=current_time,
+                    updated_at=current_time,
+                    last_seen_at=current_time,
+                )
+                db.add(device)
+
+            db.commit()
+            db.refresh(device)
+            return device
+        except IntegrityError:
+            db.rollback()
+            if attempt >= max_retries:
+                raise
+    raise AssertionError("Unreachable")
 
 
 def deactivate_device(
