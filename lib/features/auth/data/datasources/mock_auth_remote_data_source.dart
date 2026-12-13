@@ -4,19 +4,12 @@ import '../../domain/models/user.dart';
 import 'auth_remote_data_source.dart';
 
 class _MockUserRecord {
-  _MockUserRecord({
-    required this.user,
-    required this.password,
-  });
+  _MockUserRecord({required this.user, required this.password});
 
   User user;
   String password;
 }
 
-/// Implementasi Mock API untuk modul autentikasi ASPAL.
-///
-/// Menyediakan simulasi in-memory untuk kebutuhan pengembangan dan pengujian
-/// sebelum API backend sesungguhnya diintegrasikan dengan HTTP client bersama.
 class MockAuthRemoteDataSource implements AuthRemoteDataSource {
   MockAuthRemoteDataSource({
     Duration networkDelay = const Duration(milliseconds: 50),
@@ -26,7 +19,6 @@ class MockAuthRemoteDataSource implements AuthRemoteDataSource {
 
   final Duration _delay;
 
-  // Kontrol simulasi untuk testing
   bool simulateNetworkError = false;
   bool simulateServerError = false;
   bool simulateInvalidRefreshToken = false;
@@ -155,7 +147,6 @@ class MockAuthRemoteDataSource implements AuthRemoteDataSource {
       throw const InvalidTokenException('Refresh token tidak dikenali');
     }
 
-    // Cari user
     _MockUserRecord? foundRecord;
     for (final record in _usersByEmail.values) {
       if (record.user.userId == userId) {
@@ -168,7 +159,6 @@ class MockAuthRemoteDataSource implements AuthRemoteDataSource {
       throw const InvalidTokenException('Pengguna tidak ditemukan');
     }
 
-    // Buat token baru (token rotation)
     final now = DateTime.now();
     final newAccessToken = _generateToken('access', userId);
     final newRefreshToken = _generateToken('refresh', userId);
@@ -269,7 +259,6 @@ class MockAuthRemoteDataSource implements AuthRemoteDataSource {
     }
   }
 
-  /// Helper untuk reset state mock pada saat unit test.
   void reset({bool keepDefaultUsers = true}) {
     simulateNetworkError = false;
     simulateServerError = false;

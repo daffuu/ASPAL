@@ -136,7 +136,6 @@ void main() {
     final thumb = await photos.persist(tinyPng);
     final now = DateTime.utc(2026, 12, 11, 8, 0);
 
-    // Seed draft, antrean, dan terkirim lokal (dengan thumbnail lokal).
     await local.insert(
       Report(
         reportId: 'uuid-draft',
@@ -223,7 +222,6 @@ void main() {
     final cursor2 = await history.restorePage('user-a', cursor: cursor1);
     expect(cursor2, isNull);
 
-    // Draft dan antrean tidak tertimpa.
     final draft = (await local.getById('user-a', 'uuid-draft'))!;
     expect(draft.syncStatus, SyncStatus.draft);
     expect(draft.content.category, 'Draft lokal');
@@ -232,7 +230,6 @@ void main() {
     expect(queued.syncStatus, SyncStatus.menungguSinyal);
     expect(queued.content.category, 'Antrean lokal');
 
-    // TERKIRIM ter-upsert namun thumbnail lokal tetap terjaga.
     final updatedSent = (await local.getById('user-a', 'uuid-existing-sent'))!;
     expect(updatedSent.roadCondition, 'SUDAH_DIPERBAIKI');
     expect(updatedSent.content.category, 'Diperbarui');
@@ -242,13 +239,11 @@ void main() {
       'https://example.invalid/media/srv-1-thumb',
     );
 
-    // Item baru dari server (simulasi reinstall) terpulihkan sebagai TERKIRIM.
     final restored = (await local.getById('user-a', 'uuid-reinstalled'))!;
     expect(restored.syncStatus, SyncStatus.terkirim);
     expect(restored.serverReportId, 'srv-2');
     expect(restored.photoRemoteUrl, 'https://example.invalid/media/srv-2-full');
 
-    // HistoryPort listLocal & getDetail.
     final allHistory = await history.listLocal('user-a');
     expect(allHistory.length, 4);
     final sentOnly = await history.listLocal(
@@ -272,14 +267,12 @@ void main() {
     final module = ReportsModule(db, auth, api: api);
     final history = module.history;
 
-    // Tidak boleh restore untuk akun yang berbeda dari sesi aktif.
     await expectLater(history.restorePage('user-b'), throwsStateError);
 
     await history.restorePage('user-a');
     expect(await history.listLocal('user-a'), hasLength(1));
     expect(await history.listLocal('user-b'), isEmpty);
 
-    // Pindah akun ke user-b: getDetail milik user-a harus null.
     auth.id = 'user-b';
     expect(await history.getDetail('uuid-a1'), isNull);
   });
@@ -473,13 +466,11 @@ void main() {
       expect(find.text('Lubang P1'), findsOneWidget);
       expect(find.text('Muat lagi'), findsOneWidget);
 
-      // Muat halaman 2.
       await tester.tap(find.text('Muat lagi'));
       await settle();
       expect(find.text('Retak P2'), findsOneWidget);
       expect(find.text('Muat lagi'), findsNothing);
 
-      // Buka detail laporan dari server -> tampilkan Kondisi jalan & fallback offline foto.
       await tester.tap(find.text('Lubang P1'));
       await settle();
       expect(find.byType(MyReportDetail), findsOneWidget);
@@ -487,7 +478,6 @@ void main() {
       expect(find.text('MASIH_RUSAK'), findsOneWidget);
       expect(find.byType(ReportPhoto), findsOneWidget);
 
-      // Simulasi offline saat reload history: data SQLite tetap tampil.
       api.nextError = const ApiFailure(
         code: 'OFFLINE',
         message: 'Tidak ada koneksi',

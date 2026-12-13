@@ -8,7 +8,6 @@ import '../../../widgets/severity.dart';
 import '../../reports/presentation/report_presentation.dart';
 import '../domain/models/road_condition.dart';
 
-/// Badge kondisi jalan read-only dari server (berbeda jelas dari status sync).
 class RoadConditionBadge extends StatelessWidget {
   const RoadConditionBadge({
     super.key,
@@ -67,7 +66,6 @@ class RoadConditionBadge extends StatelessWidget {
   }
 }
 
-/// Badge status sinkronisasi domain [SyncStatus] dengan gaya konsisten [StatusBadge].
 class SyncStatusBadge extends StatelessWidget {
   const SyncStatusBadge({super.key, required this.status, this.large = false});
 
@@ -112,7 +110,6 @@ class SyncStatusBadge extends StatelessWidget {
   }
 }
 
-/// Chip tingkat keparahan berbasis label string dari API/SQLite.
 class SeverityBadge extends StatelessWidget {
   const SeverityBadge({super.key, required this.severity});
 
@@ -151,7 +148,6 @@ class SeverityBadge extends StatelessWidget {
   }
 }
 
-/// Penampil foto: prioritas file lokal -> thumbnail lokal -> URL server -> placeholder.
 class TimelinePhoto extends StatelessWidget {
   const TimelinePhoto({
     super.key,
@@ -245,7 +241,6 @@ class TimelinePhoto extends StatelessWidget {
   }
 }
 
-/// Banner penanda tampilan cache offline beserta waktu pembaruan terakhir (FR-22).
 class OfflineCacheBanner extends StatelessWidget {
   const OfflineCacheBanner({super.key, this.lastSyncedAt});
 

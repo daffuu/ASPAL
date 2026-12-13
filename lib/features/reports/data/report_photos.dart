@@ -32,8 +32,6 @@ class ReportPhotos {
         bytes[7] == 0x0A;
   }
 
-  /// The picker limits input dimensions on Android. Decode at a bounded size
-  /// and progressively resize oversized photos using the Flutter engine.
   Future<Uint8List> prepare(Uint8List input) async {
     final canKeepOriginal = input.length <= limit && _isJpegOrPng(input);
     final buffer = await ui.ImmutableBuffer.fromUint8List(input);

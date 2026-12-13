@@ -9,12 +9,6 @@ import 'migrations/migration_v5.dart';
 
 typedef DatabaseMigration = Future<void> Function(Database db);
 
-/// Alokasi versi skema SQLite ASPAL:
-/// - v1: Tabel `reports` dan `sync_attempts` (baseline)
-/// - v2: Tabel `app_state` & antrean laporan (alokasi Hasyfi - M2-B)
-/// - v3: Tabel `feed_posts` & `followups` (alokasi Daffa - M4-A)
-/// - v4: Kolom `photo_source` & `location_confirmed` pada `reports` (I3-D)
-/// - v5: Tabel `notification_dedup` & `device_registration_state` + rekonsiliasi I3-D (I3-F.5)
 class AppDatabase {
   AppDatabase({
     this.factory,
@@ -36,7 +30,6 @@ class AppDatabase {
   static const int allocatedVersionLocationV4 = 4;
   static const int allocatedVersionNotifV5 = 5;
 
-  // Append migrations in version order. sqflite wraps create/upgrade in a transaction.
   static const List<DatabaseMigration> defaultMigrations = [
     migrateV1,
     migrateV2,
@@ -64,9 +57,7 @@ class AppDatabase {
                 if (location != inMemoryDatabasePath) {
                   try {
                     await db.rawQuery('PRAGMA journal_mode = WAL');
-                  } catch (_) {
-                    // Abaikan bila platform/driver tidak mendukung WAL.
-                  }
+                  } catch (_) {}
                 }
               },
               onCreate: (db, version) => _migrate(db, 0, version),

@@ -23,7 +23,6 @@ class _CatatanFormScreenState extends State<CatatanFormScreen> {
     final isValid = _formKey.currentState?.validate() ?? false;
     if (!isValid) return;
 
-    // Tutup layar ini sambil MEMBAWA teks catatan ke layar sebelumnya
     Navigator.pop(context, _catatanController.text.trim());
   }
 
@@ -50,10 +49,7 @@ class _CatatanFormScreenState extends State<CatatanFormScreen> {
                     Validators.minLength(value, 5, fieldName: 'Catatan'),
               ),
               const SizedBox(height: 16),
-              FilledButton(
-                onPressed: _simpan,
-                child: const Text('Simpan'),
-              ),
+              FilledButton(onPressed: _simpan, child: const Text('Simpan')),
             ],
           ),
         ),

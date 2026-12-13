@@ -3,8 +3,6 @@ import 'dart:convert';
 
 import '../contracts/contracts.dart';
 
-/// Engine sinkronisasi tunggal untuk laporan dan tindak lanjut (FR-12 s.d. FR-15, FR-26).
-/// Tidak mengimpor repository fitur konkret; semua jenis transaksi masuk melalui [QueueAdapter].
 class SyncEngine implements SyncPort {
   SyncEngine({
     required this._sessionPort,
@@ -83,8 +81,6 @@ class SyncEngine implements SyncPort {
       return;
     }
 
-    // Jika access token sudah lewat waktu kedaluwarsa sebelum klaim, perbarui
-    // lebih dulu agar claim memakai sessionGeneration terbaru.
     final nowBeforeClaim = _clock().toUtc();
     if (!session.accessTokenExpiresAt.toUtc().isAfter(nowBeforeClaim)) {
       final outcome = await _sessionPort.refreshSession();
@@ -104,8 +100,6 @@ class SyncEngine implements SyncPort {
     var batchFailed = 0;
     DateTime? earliestNextRetry;
 
-    // Pulihkan klaim kedaluwarsa di seluruh adapter SEBELUM loop upload agar
-    // penghitungan pending tidak turun ke 0 di tengah batch.
     final nowForRecovery = _clock();
     for (final adapter in _adapters.values) {
       if (_pausedUsers.contains(userId)) return;

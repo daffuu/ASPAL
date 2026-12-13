@@ -153,7 +153,6 @@ void main() {
     );
     final local = ReportLocalDataSource(db, quota: quota, photos: photos);
 
-    // 98 laporan unsent + 1 TERKIRIM (tidak dihitung) + 2 followup = 100 item.
     for (var i = 0; i < 98; i++) {
       await local.insert(makeReport(id: 'r-$i'));
     }
@@ -166,7 +165,6 @@ void main() {
     final usage = await quota.usage('user-a');
     expect(usage.itemCount, 100);
 
-    // Item ke-101 ditolak.
     await expectLater(
       local.insert(makeReport(id: 'overflow-item')),
       throwsFormatException,
@@ -176,7 +174,6 @@ void main() {
       throwsFormatException,
     );
 
-    // Isolasi akun: user-b tetap bisa insert dan reserve.
     await local.insert(makeReport(id: 'b-1', userId: 'user-b'));
     final resId = await quota.reserve('user-b', items: 1, bytes: 499999000);
     await expectLater(
@@ -184,7 +181,6 @@ void main() {
       throwsFormatException,
     );
 
-    // Release reservasi membebaskan kuota byte.
     await quota.releaseReservation(resId);
     final res2 = await quota.reserve('user-b', items: 1, bytes: 1000);
     await quota.commitReservation(res2);
@@ -194,10 +190,8 @@ void main() {
     var now = DateTime.utc(2026, 12, 13, 10, 0);
     final quota = ReportQuota(db, now: () => now);
 
-    // Simulasi aplikasi crash setelah reserve() tanpa commit/release.
     await quota.reserve('user-a', items: 100, bytes: 400_000_000);
 
-    // Sebelum TTL (4 menit), reservasi masih menahan kuota.
     now = now.add(const Duration(minutes: 4));
     final activeUsage = await quota.usage('user-a');
     expect(activeUsage.itemCount, 100);
@@ -207,7 +201,6 @@ void main() {
       throwsFormatException,
     );
 
-    // Setelah melewati TTL (total 6 menit > 5 menit), usage() memangkas baris usang.
     now = now.add(const Duration(minutes: 2));
     final prunedUsage = await quota.usage('user-a');
     expect(prunedUsage.itemCount, 0);
@@ -215,7 +208,6 @@ void main() {
     final rawDb = await db.database;
     expect(await rawDb.query('quota_reservations'), isEmpty);
 
-    // reserve() juga langsung memangkas reservasi usang tanpa perlu memanggil usage() dulu.
     await quota.reserve('user-a', items: 100, bytes: 450_000_000);
     now = now.add(const Duration(minutes: 6));
     final freshId = await quota.reserve('user-a', items: 1, bytes: 1024);
@@ -224,7 +216,6 @@ void main() {
     expect(afterFresh.byteCount, 1024);
     await quota.releaseReservation(freshId);
 
-    // Kompatibilitas tabel lama tanpa kolom created_at (ALTER TABLE idempoten).
     await rawDb.execute('DROP TABLE quota_reservations');
     await rawDb.execute(
       'CREATE TABLE quota_reservations (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, items INTEGER NOT NULL, bytes INTEGER NOT NULL)',
@@ -270,12 +261,10 @@ void main() {
         ),
       );
 
-      // Tanpa server_report_id & synced_at, foto tidak boleh dihapus.
       await recoverRetention(db, photos, 'user-a');
       expect(await file1.exists(), isTrue);
       expect(await file2.exists(), isTrue);
 
-      // Simulasi receipt tercatat di DB namun aplikasi crash sebelum cleanup foto.
       final rawDb = await db.database;
       await rawDb.update(
         'reports',
@@ -287,7 +276,6 @@ void main() {
         whereArgs: ['crashed-after-receipt'],
       );
 
-      // list() memicu recoverRetention otomatis.
       final reports = await local.list('user-a');
       final recovered = reports.firstWhere(
         (r) => r.reportId == 'crashed-after-receipt',
@@ -394,7 +382,6 @@ void main() {
       ),
     );
 
-    // Ownership guard jika akun berubah.
     await expectLater(
       repo.sendReports('user-b', {'failed-b'}, includeDrafts: true),
       throwsStateError,
@@ -494,7 +481,6 @@ void main() {
       expect(find.text('Kirim Semua'), findsOneWidget);
       expect(find.text('Koneksi terputus'), findsOneWidget);
 
-      // Buka Detail untuk cek ErrorBanner & Kirim Ulang.
       await tester.tap(find.text('Koneksi terputus'));
       await settle();
 
@@ -503,7 +489,6 @@ void main() {
       expect(find.text('Gagal dikirim: Koneksi terputus'), findsOneWidget);
       expect(find.text('Kirim Ulang'), findsOneWidget);
 
-      // Klik Kirim Ulang, centang item, lalu Konfirmasi.
       await tester.tap(find.text('Kirim Ulang'));
       await settle();
       expect(find.text('Kirim ulang laporan?'), findsOneWidget);

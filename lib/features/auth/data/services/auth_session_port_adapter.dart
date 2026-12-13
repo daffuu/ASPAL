@@ -2,10 +2,6 @@ import '../../../../core/contracts/dtos.dart';
 import '../../../../core/contracts/ports.dart';
 import '../repositories/auth_repository_impl.dart';
 
-/// Adapter implementasi kontrak P0 [SessionPort] milik Zaki.
-///
-/// Membungkus [AuthRepositoryImpl] agar menjadi satu sumber kebenaran sesi
-/// untuk `ApiClient`, `SyncEngine`, dan modul lain tanpa duplikasi state.
 class AuthSessionPortAdapter implements SessionPort {
   AuthSessionPortAdapter(this._repository);
 

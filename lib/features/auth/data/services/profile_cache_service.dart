@@ -4,11 +4,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/models/user.dart';
 
-/// Layanan cache profil non-sensitif menggunakan `shared_preferences`.
-///
-/// Hanya diperuntukkan bagi tampilan offline UI profil secara cepat.
-/// Format penyimpanan berupa string JSON dengan atribut:
-/// `user_id`, `display_name`, `email`, dan `updated_at`.
 class ProfileCacheService {
   ProfileCacheService({this.preferences});
 
@@ -20,7 +15,6 @@ class ProfileCacheService {
     return preferences ??= await SharedPreferences.getInstance();
   }
 
-  /// Menyimpan cache profil non-sensitif dalam bentuk JSON string.
   Future<void> saveProfile(User user) async {
     final prefs = await _getPrefs();
     final data = {
@@ -32,7 +26,6 @@ class ProfileCacheService {
     await prefs.setString(keyProfileCache, jsonEncode(data));
   }
 
-  /// Mengambil cache profil dari SharedPreferences.
   Future<User?> getProfile() async {
     final prefs = await _getPrefs();
     final raw = prefs.getString(keyProfileCache);
@@ -55,7 +48,6 @@ class ProfileCacheService {
     }
   }
 
-  /// Menghapus cache profil saat logout.
   Future<void> clearProfile() async {
     final prefs = await _getPrefs();
     await prefs.remove(keyProfileCache);

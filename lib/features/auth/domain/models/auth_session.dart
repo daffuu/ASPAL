@@ -24,7 +24,6 @@ class AuthSession {
   final DateTime offlineSessionExpiresAt;
   final int sessionGeneration;
 
-  /// Memeriksa apakah access token telah melewati batas masa berlaku.
   bool isAccessTokenExpired({DateTime? now}) {
     final current = now ?? DateTime.now();
     return !current.isBefore(tokenExpiresAt);
@@ -33,13 +32,11 @@ class AuthSession {
   bool get needsTokenRefresh =>
       isAccessTokenExpired(now: DateTime.now().add(const Duration(minutes: 1)));
 
-  /// Memeriksa apakah sesi offline (30 hari) telah kedaluwarsa.
   bool isOfflineSessionExpired({DateTime? now}) {
     final current = now ?? DateTime.now();
     return current.isAfter(offlineSessionExpiresAt);
   }
 
-  /// Sesi offline masih sah jika belum kedaluwarsa.
   bool isOfflineSessionValid({DateTime? now}) {
     return !isOfflineSessionExpired(now: now);
   }

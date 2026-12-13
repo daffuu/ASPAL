@@ -20,10 +20,6 @@ enum AuthStatus {
   unauthenticated,
 }
 
-/// Controller pengelola status autentikasi dan siklus sesi pengguna.
-///
-/// Berbasis `ChangeNotifier` agar mudah diobservasi oleh antarmuka Flutter
-/// atau framework state management lain tanpa ketergantungan paket luar.
 class AuthController extends ChangeNotifier {
   AuthController({
     required this.authRepository,
@@ -103,8 +99,6 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Memverifikasi apakah sesi lokal masih ada saat aplikasi resume dari background
-  /// (mis. jika isolate WorkManager mencabut/menghapus sesi akibat 401 atau >30 hari).
   Future<void> verifySessionOnResume() async {
     if (!isAuthenticated || _isLoggingOut) return;
     final currentUserId = _currentUser?.userId ?? _currentSession?.userId;
@@ -142,14 +136,9 @@ class AuthController extends ChangeNotifier {
           await handleSessionExpired(currentUserId);
         }
       }
-    } catch (_) {
-      // Kegagalan baca storage sementara tidak boleh memutus sesi offline.
-    }
+    } catch (_) {}
   }
 
-  /// Menangani transisi sesi berakhir (FR-02, M1-B):
-  /// menjeda sinkronisasi via [SyncPort.pauseAndDrain] TANPA menghapus draft/antrean lokal,
-  /// lalu meminta pengguna masuk kembali.
   Future<void> handleSessionExpired(String userId) async {
     if (_isLoggingOut) return;
 
@@ -167,7 +156,6 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Inisialisasi awal saat aplikasi dibuka: memeriksa dan memulihkan sesi lokal.
   Future<void> initialize() async {
     _status = AuthStatus.authenticating;
     _errorMessage = null;
@@ -185,7 +173,6 @@ class AuthController extends ChangeNotifier {
             ? cached
             : session.toUser();
 
-        // Tentukan apakah sesi berjalan dalam mode online penuh atau offline
         final now = repo is AuthRepositoryImpl ? repo.now() : DateTime.now();
         if (session.isAccessTokenExpired(now: now)) {
           _status = AuthStatus.offlineAuthenticated;
@@ -211,12 +198,6 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Melakukan login menggunakan email dan password.
-  ///
-  /// Jika sebelumnya dalam status [AuthStatus.sessionExpired] (M1-B):
-  /// - Login ulang dengan akun yang sama melanjutkan antrean (`resume` + `trigger`).
-  /// - Login dengan akun berbeda tetap mengisolasi antrean akun sebelumnya dan
-  ///   hanya memicu sinkronisasi untuk akun baru.
   Future<bool> login(String email, String password) async {
     _hasInitialized = true;
     final previousExpiredUserId = _expiredUserId;
@@ -242,7 +223,6 @@ class AuthController extends ChangeNotifier {
           await syncPort?.resume(session.userId);
           await syncPort?.trigger(session.userId);
         } else {
-          // Akun berbeda: akun lama tetap terjeda & terisolasi per user_id.
           await syncPort?.trigger(session.userId);
         }
       }
@@ -265,7 +245,6 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Melakukan registrasi akun baru.
   Future<bool> register({
     required String name,
     required String email,
@@ -302,7 +281,6 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Mengambil profil terbaru dari backend / cache.
   Future<void> refreshProfile() async {
     final session = _currentSession;
     final epoch = _sessionEpoch;
@@ -319,17 +297,13 @@ class AuthController extends ChangeNotifier {
       _currentUser = user;
       notifyListeners();
     } on InvalidTokenException {
-      // Transisi sessionExpired sudah ditangani melalui stream/handler
       final userId = session?.userId;
       if (userId != null && isAuthenticated && !_isLoggingOut) {
         await handleSessionExpired(userId);
       }
-    } catch (_) {
-      // Jika refresh profil gagal karena jaringan, pertahankan data cache
-    }
+    } catch (_) {}
   }
 
-  /// Memperbarui nama tampilan profil.
   Future<bool> updateProfile(String displayName) async {
     _errorMessage = null;
     final userId = _currentUser?.userId ?? _currentSession?.userId;
@@ -364,7 +338,6 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Mengubah password akun.
   Future<bool> updatePassword({
     required String currentPassword,
     required String newPassword,
@@ -396,10 +369,6 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Memeriksa jumlah laporan dan tindak lanjut milik pengguna aktif yang belum terkirim.
-  ///
-  /// Menghitung status: DRAFT, MENUNGGU_SINYAL, MENGIRIM, dan GAGAL_TERKIRIM.
-  /// Status TERKIRIM tidak dihitung.
   Future<int> getUnsentItemCount() async {
     final userId = _currentUser?.userId ?? _currentSession?.userId;
     if (userId == null || userId.isEmpty) {
@@ -414,14 +383,6 @@ class AuthController extends ChangeNotifier {
     return 0;
   }
 
-  /// Melakukan logout gabungan dan pembersihan sesi serta data lokal akun (FR-03, M1-C).
-  ///
-  /// Urutan aman saat pengguna mengonfirmasi logout (atau antrean kosong):
-  /// 1. Aktifkan guard logout agar refresh/callback in-flight tidak menghidupkan sesi lama.
-  /// 2. Hentikan worker & sinkronisasi aktif via `syncPort.pauseAndDrain(userId)`.
-  /// 3. Bersihkan data lokal (draft, antrean, foto, cache) milik `userId` target saja
-  ///    melalui `AccountDataPort` / `AccountLocalDataGateway` (`Device_ID` tetap utuh).
-  /// 4. Cabut sesi di server (jika online) dan hapus token + cache profil lokal.
   Future<LogoutResult> logout() async {
     _hasInitialized = true;
     final previousStatus = _status;
@@ -433,8 +394,6 @@ class AuthController extends ChangeNotifier {
     final userId = _currentUser?.userId ?? _currentSession?.userId;
     var accessToken = _currentSession?.accessToken;
 
-    // Best-effort perbarui token akses sebelum guard logout diaktifkan agar
-    // sesi online >15 menit tetap sukses mencabut perangkat & sesi di server.
     if (userId != null && userId.isNotEmpty) {
       try {
         final freshToken = await authRepository.getAccessToken().timeout(
@@ -443,9 +402,7 @@ class AuthController extends ChangeNotifier {
         if (freshToken != null && freshToken.isNotEmpty) {
           accessToken = freshToken;
         }
-      } catch (_) {
-        // Logout offline tetap harus berjalan cepat dan non-blocking.
-      }
+      } catch (_) {}
     }
 
     if (repo is AuthRepositoryImpl) {
@@ -456,15 +413,12 @@ class AuthController extends ChangeNotifier {
     final LogoutResult result;
     try {
       if (userId != null && userId.isNotEmpty) {
-        // Wajib hentikan worker/sync SEBELUM menghapus data lokal akun
         didPauseSync = true;
         await syncPort?.pauseAndDrain(userId);
 
         try {
           await onBeforeRemoteLogout?.call(userId, accessToken);
-        } catch (_) {
-          // Deaktivasi perangkat bersifat best-effort agar logout offline tetap berhasil.
-        }
+        } catch (_) {}
 
         if (accountDataPort != null) {
           await accountDataPort!.clearAccount(userId);
@@ -480,9 +434,7 @@ class AuthController extends ChangeNotifier {
       if (didPauseSync && userId != null && userId.isNotEmpty) {
         try {
           await syncPort?.resume(userId);
-        } catch (_) {
-          // Jangan menutupi kegagalan cleanup asli.
-        }
+        } catch (_) {}
       }
       _isLoggingOut = false;
       _status = previousStatus;
@@ -502,7 +454,6 @@ class AuthController extends ChangeNotifier {
     return result;
   }
 
-  /// Membersihkan pesan error.
   void clearError() {
     _errorMessage = null;
     notifyListeners();

@@ -3,10 +3,6 @@ import '../../../../core/contracts/ports.dart';
 import '../../domain/models/user.dart';
 import 'auth_remote_data_source.dart';
 
-/// Implementasi [AuthRemoteDataSource] berbasis kontrak [ApiClient] P0.
-///
-/// Mengikuti kontrak OpenAPI v1 (`docs/openapi_v1.yaml`) dengan payload JSON
-/// snake_case dan pemetaan error ternormalisasi [ApiFailure] -> [AuthException].
 class ApiAuthRemoteDataSource implements AuthRemoteDataSource {
   ApiAuthRemoteDataSource({required this.apiClient, this.pathPrefix = ''});
 

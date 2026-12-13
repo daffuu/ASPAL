@@ -2,28 +2,55 @@
 
 ASPAL adalah aplikasi Flutter Android berbasis *offline-first* untuk mencatat kerusakan infrastruktur jalan. Tab **Lapor** menyimpan draf per akun di SQLite. Tab **Riwayat** membaca laporan tersebut, termasuk saat perangkat offline.
 
-## Mode Pengembangan Lokal (Mock Auth & SQLite)
+## Enam modul ASPAL
 
-Saat aplikasi dijalankan, `AuthModule` memakai `MockAuthRemoteDataSource` di memori. Gunakan formulir **Daftar** untuk membuat akun uji dengan data fiktif. Sesi perangkat memakai `flutter_secure_storage` dan draf memakai SQLite.
+| Modul | Kegunaan |
+|---|---|
+| Akun dan autentikasi | Registrasi, login, profil, dan sesi per pengguna. |
+| Pelaporan offline | Simpan foto, GPS, EXIF, dan titik lokasi yang dikonfirmasi melalui peta OpenStreetMap. |
+| Sinkronisasi latar belakang | Kirim antrean dengan WorkManager, percobaan ulang, dan sinkronisasi manual. |
+| Riwayat dan status | Lihat draf, antrean, laporan terkirim, serta penyebab kegagalan. |
+| Timeline | Jelajahi laporan publik dan baca data dalam cache saat offline. |
+| Tindak lanjut | Perbarui kondisi jalan dan beri tahu pelapor melalui FCM otomatis dengan polling cadangan dan deduplikasi. |
 
-**Dasbor** saat ini masih menampilkan laporan contoh dari `lib/data/report_repository.dart` (membuka `/detail` melalui `DetailScreen` di `lib/screens/merged_riwayat_screen.dart`). Tab **Riwayat** memakai `MyReportHistory` dan repository SQLite di `lib/features/reports/`.
+Flutter menyimpan pekerjaan lapangan di SQLite agar pelapor tetap bisa bekerja ketika koneksi terputus. Saat online, aplikasi mengakses FastAPI melalui REST. Backend menyimpan data di MySQL dan media di volume Docker. Worker mengirim notifikasi dari outbox.
 
-## Struktur Utama Proyek
+## Backend demonstrasi dan deployment
 
-- `lib/main.dart`, `lib/app_modules.dart` — Entry point dan inisialisasi modul (`AuthModule`, `ReportsModule`, `LocalNotificationService`).
-- `lib/routes/app_routes.dart` — Rute aplikasi beserta *auth guard*.
-- `lib/core/contracts/` — Kontrak lintas modul P0 (`SessionPort`, `ApiClient`, `ConnectivityPort`, `QueueAdapter`, `SyncPort`, `StorageQuotaPort`, `AccountDataPort`, `HistoryPort`, `NotificationPort`, `UpdateCheckPort`) dan DTO bersama.
-- `lib/core/database/` — Konfigurasi SQLite (`AppDatabase`) dengan alokasi `v1` (baseline), `v2` (Hasyfi), `v3` (Daffa), `v4` (lokasi I3-D: `photo_source`, `location_confirmed`), dan `v5` (notifikasi I3-F.5: `notification_dedup`, `device_registration_state` + rekonsiliasi I3-D).
-- `lib/core/notifications/` — Layanan notifikasi lokal Android (`flutter_local_notifications`), FCM client (`firebase_messaging` berbasis FID), sinkronisasi registrasi perangkat, dan deduplikasi persisten.
-- `lib/features/auth/` — Modul autentikasi & manajemen sesi.
-- `lib/features/reports/` — Modul pelaporan offline, kamera/galeri, EXIF GPS, pemilih titik lokasi interaktif (`flutter_map` + OpenStreetMap) & fallback manual, kompresi foto (≤ 2 MB), dan SQLite per akun.
-- `docs/openapi_v1.yaml` — Kontrak OpenAPI v1 untuk integrasi mobile dan backend.
-- `backend/` — Fondasi minimum FastAPI, SQLAlchemy, Alembic, dan konfigurasi Docker Compose MySQL 8.4.
-- `test/support/` — Fake ports dan fixture pengujian bersama.
+Alamat API produksi adalah https://aspal-unand.eastasia.cloudapp.azure.com/api/v1. Server demonstrasi Azure bersifat sementara dan ketersediaannya bergantung pada status VPS.
+
+Pada VPS dengan Docker Compose, arahkan DNS ke VM dan buka TCP 80/443 untuk Caddy. Dari folder `backend`, siapkan `.env` dan kredensial FCM sesuai panduan di bawah. Tetapkan `ASPAL_DOMAIN=aspal-unand.eastasia.cloudapp.azure.com`, lalu jalankan:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.production.yml --profile https config --quiet
+docker compose -f docker-compose.yml -f docker-compose.production.yml --profile https up -d --build
+```
+
+Bangun APK dari root proyek:
+
+```sh
+flutter build apk --debug --dart-define=API_BASE_URL=https://aspal-unand.eastasia.cloudapp.azure.com/api/v1
+```
+
+## Anggota dan pembagian tugas
+
+| Nama | NIM | Tugas |
+|---|---|---|
+| Zaki Alfurqani | 2411522015 | Akun dan autentikasi klien serta backend. |
+| Hasyfi Zharfan Caniago | 2411522037 | Pelaporan offline, riwayat lokal, dan API laporan. |
+| M. Ikhsan Pratama | 2411522038 | API client, sinkronisasi, fondasi backend dan infrastruktur HTTPS. |
+| Daffa Valiant Hansen | 2411523004 | Timeline, tindak lanjut, dan API terkait. |
+
+## Struktur proyek
+
+- lib/ memuat UI, fitur, database lokal, sinkronisasi, dan notifikasi.
+- android/ memuat konfigurasi Android dan Firebase.
+- backend/ memuat API Python, worker, migrasi, konfigurasi Docker Compose, dan tes backend.
+- test/ memuat tes Flutter. Kontrak HTTP tersedia di [OpenAPI](docs/openapi_v1.yaml).
 
 ## Setup Flutter & Android
 
-1. Gunakan Flutter stable `3.47.4` (Dart `3.13.3`), JDK 17, dan Android SDK (minimal API 26+).
+1. Siapkan Flutter stable `3.47.4` (Dart `3.13.3`), JDK 17, Android SDK Platform 37, serta emulator atau perangkat Android API 26 ke atas.
 2. Periksa lingkungan dan unduh dependensi:
    ```sh
    flutter doctor -v
@@ -34,10 +61,10 @@ Saat aplikasi dijalankan, `AuthModule` memakai `MockAuthRemoteDataSource` di mem
    flutter analyze --no-pub
    flutter test --no-pub
    ```
-4. Jalankan di perangkat/emulator Android:
+4. Jalankan backend lokal sesuai bagian berikut, lalu buka aplikasi pada emulator:
    ```sh
    flutter devices
-   flutter run -d <ID_ANDROID>
+   flutter run -d <ID_EMULATOR> --dart-define=API_BASE_URL=http://10.0.2.2:8000/api/v1
    ```
 
 ## Backend FastAPI dan MySQL 8.4 lokal
@@ -103,12 +130,6 @@ Untuk menguji perpindahan proyek Firebase, perbarui APK dengan `install -r` dan 
 7. Verifikasi **HP A** menerima notifikasi otomatis berjudul **Tindak Lanjut Baru** pada kondisi *foreground*, *background*, maupun *terminated* tanpa mengirim manual dari Firebase Console, dan mengetuk notifikasi langsung membuka detail laporan terkait.
 8. Uji kondisi *offline* (buat tindak lanjut saat offline pada HP B → notifikasi baru terkirim setelah HP B kembali online dan sinkronisasi selesai), pastikan notifikasi lokal sinkronisasi FR-16 tetap muncul, dan periksa tidak ada notifikasi ganda ketika polling FR-28 berjalan.
 
-### Kontrak untuk Flutter
+### Pengujian backend
 
-Skema request, response dan parameter tersedia di [OpenAPI v1](docs/openapi_v1.yaml) dan `/openapi.json` pada server. Base URL emulator Android adalah `http://10.0.2.2:8000/api/v1`. Untuk perangkat USB gunakan `adb reverse tcp:8000 tcp:8000` dan base URL `http://127.0.0.1:8000/api/v1`.
-
-- Gunakan `/auth/me` (GET/PATCH) dan `/auth/password` (PATCH). Kirim Bearer access token ke endpoint privat dan saat mengunduh gambar, termasuk media timeline. Respons error berisi `code` dan `message`.
-- Unggah multipart dengan field teks `data` berisi JSON dan file `photo` (wajib pada laporan, opsional pada tindak lanjut). Gunakan UUID klien yang sama saat retry. Payload sama mengembalikan receipt 201 dengan server ID yang sama. Payload berbeda untuk UUID yang sama pada akun tersebut menghasilkan 409.
-- Kirim `created_at` saat pencatatan dalam ISO 8601 UTC atau dengan offset. `synced_at` pada receipt adalah waktu server. `gps_accuracy` opsional dalam meter. Foto JPEG/PNG maksimal 2.000.000 byte. URL media sudah diawali `/api/v1/` dan di-resolve terhadap origin.
-- Halaman memakai `items` dan `next_cursor`, dengan `limit` 1 sampai 10. Pertahankan filter dan akun untuk cursor berikutnya. Untuk delta `/me/followup-updates`, simpan cursor setelah seluruh event berhasil diproses. Halaman kosong dapat mengembalikan cursor sebelumnya.
-- Untuk suite pengujian, arahkan `ASPAL_DATABASE_URL` ke MySQL 8.4 dengan database uji terisolasi bernama `aspal_test_*`, lalu jalankan `python -m alembic upgrade head`. Gunakan tiga database uji terpisah untuk `ASPAL_TEST_DATABASE_URL`, `ASPAL_B5C_TEST_MYSQL_URL`, dan `ASPAL_B5D_TEST_MYSQL_URL`. Fixture modul dapat membuat ulang tabel. Setel `ASPAL_MEDIA_DIR` ke direktori sementara dan jalankan `python -m pytest -q -rfs` dari `backend`.
+Untuk suite pengujian, arahkan `ASPAL_DATABASE_URL` ke MySQL 8.4 dengan database uji terisolasi bernama `aspal_test_*`, lalu jalankan `python -m alembic upgrade head`. Gunakan tiga database uji terpisah untuk `ASPAL_TEST_DATABASE_URL`, `ASPAL_B5C_TEST_MYSQL_URL`, dan `ASPAL_B5D_TEST_MYSQL_URL`. Fixture modul dapat membuat ulang tabel. Setel `ASPAL_MEDIA_DIR` ke direktori sementara dan jalankan `python -m pytest -q -rfs` dari `backend`.

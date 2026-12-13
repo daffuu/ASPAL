@@ -187,7 +187,6 @@ void main() {
         );
         expect(gateway.requestPermissionCount, 1);
 
-        // Simulasi instance baru setelah aplikasi dibuka ulang
         final secondInstance = LocalNotificationService(
           gateway: gateway,
           isAndroidPlatform: () => true,
@@ -198,7 +197,6 @@ void main() {
         );
         expect(gateway.requestPermissionCount, 1);
 
-        // Explicit force tetap diizinkan bila dipicu tindakan pengguna
         gateway.requestPermissionResult = true;
         expect(
           await secondInstance.ensurePermission(force: true),

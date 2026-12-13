@@ -14,7 +14,6 @@ import '../domain/models/road_condition.dart';
 import '../domain/repositories/followup_repository.dart';
 import 'timeline_widgets.dart';
 
-/// Form tambah/edit/hapus tindak lanjut offline (M4-C: FR-25, FR-27).
 class FollowupFormScreen extends StatefulWidget {
   const FollowupFormScreen({
     super.key,
@@ -92,9 +91,7 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
         return;
       }
       await const ReportPhotos().discard(photoPath);
-    } catch (_) {
-      // Pembersihan file sementara tidak boleh mengganggu alur form.
-    }
+    } catch (_) {}
   }
 
   FollowupContent _buildContent() {

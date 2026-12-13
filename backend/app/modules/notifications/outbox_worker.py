@@ -25,7 +25,6 @@ def _is_device_session_expired(
     device: UserDeviceTable,
     current_time: datetime,
 ) -> bool:
-    """Returns True when a device's bound session is missing, revoked, or expired."""
     if device.session_id is None:
         return False
     session_row = db.get(UserSessionTable, device.session_id)
@@ -48,7 +47,6 @@ def enqueue_followup_notifications(
     now: datetime,
     max_attempts: int | None = None,
 ) -> int:
-    """Enqueues per-device outbox items inside the caller's active transaction."""
     if not settings.fcm_enabled:
         return 0
 
@@ -160,7 +158,6 @@ def process_outbox_batch(
     base_backoff_seconds: int | None = None,
     now_fn: Callable[[], datetime] = utc_now,
 ) -> int:
-    """Claims due outbox items and dispatches them via FcmPushService."""
     if not fcm_service.enabled:
         return 0
 

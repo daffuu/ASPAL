@@ -2,7 +2,6 @@ import 'package:sqflite/sqflite.dart';
 
 import '../contracts/contracts.dart';
 
-/// Penyimpanan deduplikasi notifikasi tindak lanjut persisten per akun (SQLite v4).
 class NotificationDedupStore {
   NotificationDedupStore(this._openDatabase, {DateTime Function()? now})
     : _now = now ?? (() => DateTime.now().toUtc());
@@ -10,7 +9,6 @@ class NotificationDedupStore {
   final Future<Database> Function() _openDatabase;
   final DateTime Function() _now;
 
-  /// Mengembalikan `true` bila event belum pernah dicatat untuk [userId], lalu menyimpannya.
   Future<bool> markIfNew({
     required String userId,
     required String eventId,
@@ -114,7 +112,6 @@ class NotificationDedupStore {
   }
 }
 
-/// Adapter pembersihan data deduplikasi notifikasi saat akun logout.
 class NotificationDedupAccountDataAdapter implements AccountDataPort {
   const NotificationDedupAccountDataAdapter(this._store);
 

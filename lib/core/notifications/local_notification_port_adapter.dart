@@ -1,8 +1,6 @@
 import '../contracts/contracts.dart';
 import 'notification_dedup_store.dart';
 
-/// Implementasi produksi [NotificationPort] yang menjembatani ke [NotificationService]
-/// dengan deduplikasi `eventId` persisten per akun dan ID notifikasi stabil (FR-28).
 class LocalNotificationPortAdapter implements NotificationPort {
   LocalNotificationPortAdapter(
     this._service, {

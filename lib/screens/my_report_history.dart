@@ -54,7 +54,6 @@ class _MyReportHistoryState extends State<MyReportHistory> {
         _load(restore: false);
       });
     } catch (_) {
-      // Offline fallback: tetap tampilkan riwayat lokal SQLite.
     } finally {
       _restoring = false;
     }
@@ -77,7 +76,6 @@ class _MyReportHistoryState extends State<MyReportHistory> {
         _load(restore: false);
       });
     } catch (_) {
-      // Offline fallback: pertahankan data lokal saat pagination gagal.
     } finally {
       if (mounted) setState(() => _loadingMore = false);
     }

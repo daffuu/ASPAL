@@ -1,6 +1,5 @@
 import 'sync_status.dart';
 
-/// Nilai baku kolom `photo_source` pada SQLite & domain model laporan.
 abstract final class ReportPhotoSource {
   static const String camera = 'camera';
   static const String gallery = 'gallery';
@@ -12,7 +11,6 @@ abstract final class ReportPhotoSource {
   };
 }
 
-/// Nilai baku kolom `gps_source` pada SQLite & domain model laporan.
 abstract final class ReportGpsSource {
   static const String camera = 'camera';
   static const String exif = 'exif';
@@ -22,8 +20,6 @@ abstract final class ReportGpsSource {
   static bool hasDeviceAccuracy(String? source) =>
       source == camera || source == deviceGps;
 
-  /// Normalisasi `gps_source` untuk kontrak API v1 (`camera` | `manual`)
-  /// tanpa mengubah skema MySQL atau kontrak OpenAPI.
   static String toApiWireValue(String? source) =>
       source == camera ? camera : manual;
 
@@ -36,7 +32,6 @@ abstract final class ReportGpsSource {
   };
 }
 
-/// Editable fields of a draft. A null value clears that field on save.
 class ReportContent {
   const ReportContent({
     this.category,

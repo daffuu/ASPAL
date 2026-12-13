@@ -10,7 +10,6 @@ import '../data/report_capture.dart';
 import '../domain/models/report.dart';
 import '../domain/models/report_validation.dart';
 
-/// Hasil pemilihan dan konfirmasi titik lokasi dari pemilih peta interaktif.
 class PickedLocationResult {
   const PickedLocationResult({
     required this.latitude,
@@ -124,11 +123,6 @@ class _MarkerMapState extends State<_MarkerMap> {
   }
 }
 
-/// Layar pemilihan titik lokasi interaktif berbasis OpenStreetMap (I3-D).
-///
-/// Marker tetap berada di tengah peta dan koordinat mengikuti pergeseran peta.
-/// Menyediakan alternatif GPS terkini (dengan konfirmasi masih di lokasi),
-/// input koordinat manual opsional, serta fallback saat offline.
 class ReportLocationPickerScreen extends StatefulWidget {
   const ReportLocationPickerScreen({
     super.key,
@@ -470,7 +464,7 @@ class _ReportLocationPickerScreenState
                         ),
                       ],
                     ),
-                    // Pin marker tengah yang koordinatnya mengikuti pergeseran peta
+
                     IgnorePointer(
                       child: Center(
                         child: Transform.translate(
@@ -485,7 +479,7 @@ class _ReportLocationPickerScreenState
                         ),
                       ),
                     ),
-                    // Panduan singkat di atas peta
+
                     Positioned(
                       top: 12,
                       left: 12,
@@ -510,7 +504,7 @@ class _ReportLocationPickerScreenState
                         ),
                       ),
                     ),
-                    // Kontrol Zoom +/-
+
                     Positioned(
                       right: 12,
                       top: 12,
@@ -544,7 +538,7 @@ class _ReportLocationPickerScreenState
                   ],
                 ),
               ),
-              // Panel koordinat & aksi di bawah peta
+
               ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: maxPanelHeight),
                 child: Container(

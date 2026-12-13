@@ -69,8 +69,7 @@ class ReportLocalDataSource {
       'reports',
       where: status == null ? 'user_id = ?' : 'user_id = ? AND sync_status = ?',
       whereArgs: [userId, if (status != null) status.databaseValue],
-      // ISO UTC uses 3 or 6 fractional digits. Ignore Z so an exact
-      // millisecond sorts before later microseconds in that millisecond.
+
       orderBy: "rtrim(created_at, 'Z') DESC, report_id ASC",
     );
     return rows.map(reportFromRow).toList();
@@ -113,7 +112,6 @@ class ReportLocalDataSource {
     try {
       await photos.discard(name);
     } catch (error) {
-      // The row has committed. Never retry the write or remove its new photo.
       debugPrint('Pembersihan foto laporan tertunda: $error');
     }
   }
@@ -223,8 +221,6 @@ class ReportLocalDataSource {
     ),
   )!;
 
-  /// Upserts restored TERKIRIM reports by UUID or server_report_id without
-  /// overwriting local drafts or queued/failed items.
   Future<void> restoreUpsert(String userId, List<Report> items) async {
     if (items.isEmpty) return;
     await (await _database.database).transaction((tx) async {

@@ -24,7 +24,6 @@ class AppRoutes {
   static const String editProfile = '/edit-profile';
   static const String changePassword = '/change-password';
 
-  /// Hook opsional untuk memeriksa status autentikasi (berguna untuk testing).
   static bool Function()? authChecker;
 
   static bool isPublicRoute(String? routeName) {
@@ -41,8 +40,6 @@ class AppRoutes {
   static Route<dynamic>? onGenerateRoute(RouteSettings settings) {
     final routeName = settings.name;
 
-    // --- AUTH GUARD ---
-    // Seluruh fitur/route aplikasi dilindungi kecuali route publik (splash, login, register)
     if (!isPublicRoute(routeName) && !isAuthorized()) {
       return MaterialPageRoute<void>(
         builder: (_) => const LoginScreen(),
@@ -89,14 +86,14 @@ class AppRoutes {
             settings: settings,
           );
         }
-        return null; // data salah/kosong -> halaman 404
+        return null;
       case catatanForm:
         return MaterialPageRoute<String>(
           builder: (_) => const CatatanFormScreen(),
           settings: settings,
         );
       default:
-        return null; // route tidak terdaftar -> halaman 404
+        return null;
     }
   }
 

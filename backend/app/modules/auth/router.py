@@ -31,7 +31,6 @@ def build_auth_router(
     *,
     now_fn: Callable[[], datetime] = utc_now,
 ) -> APIRouter:
-    """Membuat router autentikasi ASPAL sesuai kontrak OpenAPI v1 (P0)."""
     router = APIRouter(prefix="/auth", tags=["auth"])
     service = AuthService(now_fn=now_fn)
     current_user_dep = get_current_user_jwt if now_fn is utc_now else build_current_user_dependency(now_fn=now_fn)

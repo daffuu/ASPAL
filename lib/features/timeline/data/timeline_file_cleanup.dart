@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
-/// Menghapus file lokal pasca-commit hanya jika tidak lagi dirujuk tabel timeline/followup.
 Future<void> discardUnreferencedTimelineFiles(
   Database db,
   Iterable<String?> candidates,
@@ -28,7 +27,6 @@ Future<void> discardUnreferencedTimelineFiles(
       final file = File(filePath);
       if (await file.exists()) await file.delete();
     } catch (error) {
-      // Baris SQLite sudah committed; jangan gagalkan operasi hanya karena cleanup file.
       debugPrint('Pembersihan file timeline tertunda: $error');
     }
   }

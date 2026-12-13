@@ -1,4 +1,3 @@
-// Export Domain Models & Repositories
 export 'domain/models/auth_session.dart';
 export 'domain/models/logout_result.dart';
 export 'domain/models/user.dart';
@@ -6,7 +5,6 @@ export 'domain/repositories/account_local_data_gateway.dart';
 export 'domain/repositories/auth_repository.dart';
 export 'domain/repositories/token_provider.dart';
 
-// Export Data Layer
 export 'data/datasources/api_auth_remote_data_source.dart';
 export 'data/datasources/auth_local_data_source.dart';
 export 'data/datasources/auth_remote_data_source.dart';
@@ -18,7 +16,6 @@ export 'data/services/auth_session_port_adapter.dart';
 export 'data/services/profile_cache_service.dart';
 export 'data/services/secure_storage_service.dart';
 
-// Export Presentation / Controller
 export 'presentation/auth_scope.dart';
 export 'presentation/controllers/auth_controller.dart';
 
@@ -37,7 +34,6 @@ import 'domain/repositories/account_local_data_gateway.dart';
 import 'domain/repositories/auth_repository.dart';
 import 'presentation/controllers/auth_controller.dart';
 
-/// Container dan inisialisasi dependensi modul autentikasi ASPAL.
 class AuthModule {
   AuthModule._();
 
@@ -58,7 +54,6 @@ class AuthModule {
     return _repository!;
   }
 
-  /// Port sesi sesuai kontrak P0 (`lib/core/contracts/ports.dart`).
   static SessionPort get sessionPort {
     if (_sessionPort == null) {
       init();
@@ -73,12 +68,6 @@ class AuthModule {
     return _controller!;
   }
 
-  /// Inisialisasi modul autentikasi.
-  ///
-  /// - Untuk mode nyata / integrasi, suntikkan [apiClient] dan [syncPort] (kontrak P0)
-  ///   serta daftarkan adapter [AccountDataPort] laporan & tindak lanjut ke [accountDataPort].
-  /// - [useMockRemote] hanya untuk mode dev/test eksplisit (tidak pernah otomatis
-  ///   fallback dari mode nyata ke mock).
   static void init({
     AuthRepository? customRepository,
     SessionPort? customSessionPort,

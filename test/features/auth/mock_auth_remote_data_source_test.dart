@@ -8,9 +8,7 @@ void main() {
     late MockAuthRemoteDataSource remoteDataSource;
 
     setUp(() {
-      remoteDataSource = MockAuthRemoteDataSource(
-        networkDelay: Duration.zero,
-      );
+      remoteDataSource = MockAuthRemoteDataSource(networkDelay: Duration.zero);
     });
 
     test('Registrasi berhasil dengan data valid', () async {
@@ -29,7 +27,6 @@ void main() {
     });
 
     test('Registrasi gagal saat email duplikat', () async {
-      // Email default yang sudah di-seed: zaki@aspal.id
       expect(
         () => remoteDataSource.register(
           name: 'Zaki Duplikat',
@@ -51,54 +48,61 @@ void main() {
       expect(res.refreshToken, isNotEmpty);
     });
 
-    test('Login gagal saat password salah atau email tidak terdaftar', () async {
-      // Password salah
-      expect(
-        () => remoteDataSource.login(
+    test(
+      'Login gagal saat password salah atau email tidak terdaftar',
+      () async {
+        expect(
+          () => remoteDataSource.login(
+            email: 'zaki@aspal.id',
+            password: 'wrong_password',
+          ),
+          throwsA(isA<InvalidCredentialsException>()),
+        );
+
+        expect(
+          () => remoteDataSource.login(
+            email: 'notfound@aspal.id',
+            password: 'password123',
+          ),
+          throwsA(isA<InvalidCredentialsException>()),
+        );
+      },
+    );
+
+    test(
+      'Refresh token berhasil menghasilkan access token dan refresh token baru',
+      () async {
+        final loginRes = await remoteDataSource.login(
           email: 'zaki@aspal.id',
-          password: 'wrong_password',
-        ),
-        throwsA(isA<InvalidCredentialsException>()),
-      );
-
-      // Email tidak terdaftar
-      expect(
-        () => remoteDataSource.login(
-          email: 'notfound@aspal.id',
           password: 'password123',
-        ),
-        throwsA(isA<InvalidCredentialsException>()),
-      );
-    });
+        );
 
-    test('Refresh token berhasil menghasilkan access token dan refresh token baru',
-        () async {
-      final loginRes = await remoteDataSource.login(
-        email: 'zaki@aspal.id',
-        password: 'password123',
-      );
+        final refreshRes = await remoteDataSource.refreshToken(
+          refreshToken: loginRes.refreshToken,
+        );
 
-      final refreshRes = await remoteDataSource.refreshToken(
-        refreshToken: loginRes.refreshToken,
-      );
+        expect(refreshRes.accessToken, isNotEmpty);
+        expect(refreshRes.refreshToken, isNotEmpty);
+        expect(refreshRes.accessToken, isNot(equals(loginRes.accessToken)));
+      },
+    );
 
-      expect(refreshRes.accessToken, isNotEmpty);
-      expect(refreshRes.refreshToken, isNotEmpty);
-      expect(refreshRes.accessToken, isNot(equals(loginRes.accessToken)));
-    });
+    test(
+      'Refresh token gagal saat token tidak valid atau ditolak server',
+      () async {
+        expect(
+          () =>
+              remoteDataSource.refreshToken(refreshToken: 'invalid-token-xyz'),
+          throwsA(isA<InvalidTokenException>()),
+        );
 
-    test('Refresh token gagal saat token tidak valid atau ditolak server', () async {
-      expect(
-        () => remoteDataSource.refreshToken(refreshToken: 'invalid-token-xyz'),
-        throwsA(isA<InvalidTokenException>()),
-      );
-
-      remoteDataSource.simulateInvalidRefreshToken = true;
-      expect(
-        () => remoteDataSource.refreshToken(refreshToken: 'any-token'),
-        throwsA(isA<InvalidTokenException>()),
-      );
-    });
+        remoteDataSource.simulateInvalidRefreshToken = true;
+        expect(
+          () => remoteDataSource.refreshToken(refreshToken: 'any-token'),
+          throwsA(isA<InvalidTokenException>()),
+        );
+      },
+    );
 
     test('Pengambilan profil dan perubahan nama tampil profil', () async {
       final loginRes = await remoteDataSource.login(
@@ -118,40 +122,38 @@ void main() {
       expect(updatedProfile.displayName, equals('Zaki Alfurqani Updated'));
     });
 
-    test('Perubahan password: gagal jika password lama salah, berhasil jika benar',
-        () async {
-      final loginRes = await remoteDataSource.login(
-        email: 'zaki@aspal.id',
-        password: 'password123',
-      );
+    test(
+      'Perubahan password: gagal jika password lama salah, berhasil jika benar',
+      () async {
+        final loginRes = await remoteDataSource.login(
+          email: 'zaki@aspal.id',
+          password: 'password123',
+        );
 
-      // Password lama salah
-      expect(
-        () => remoteDataSource.updatePassword(
+        expect(
+          () => remoteDataSource.updatePassword(
+            accessToken: loginRes.accessToken,
+            currentPassword: 'salah-password',
+            newPassword: 'new-password-123',
+          ),
+          throwsA(isA<InvalidCurrentPasswordException>()),
+        );
+
+        await remoteDataSource.updatePassword(
           accessToken: loginRes.accessToken,
-          currentPassword: 'salah-password',
+          currentPassword: 'password123',
           newPassword: 'new-password-123',
-        ),
-        throwsA(isA<InvalidCurrentPasswordException>()),
-      );
+        );
 
-      // Password lama benar
-      await remoteDataSource.updatePassword(
-        accessToken: loginRes.accessToken,
-        currentPassword: 'password123',
-        newPassword: 'new-password-123',
-      );
+        final newLogin = await remoteDataSource.login(
+          email: 'zaki@aspal.id',
+          password: 'new-password-123',
+        );
+        expect(newLogin.user.email, equals('zaki@aspal.id'));
+      },
+    );
 
-      // Login dengan password baru berhasil
-      final newLogin = await remoteDataSource.login(
-        email: 'zaki@aspal.id',
-        password: 'new-password-123',
-      );
-      expect(newLogin.user.email, equals('zaki@aspal.id'));
-    });
-
-    test('Simulasi gangguan jaringan (NetworkException) dan server (ServerException)',
-        () async {
+    test('Simulasi gangguan jaringan (NetworkException) dan server (ServerException)', () async {
       remoteDataSource.simulateNetworkError = true;
       expect(
         () => remoteDataSource.login(

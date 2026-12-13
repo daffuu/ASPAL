@@ -45,12 +45,10 @@ def get_jwt_secret() -> str:
 
 
 def hash_password(plain_password: str) -> str:
-    """Hash password menggunakan Argon2id (NFR-08 & Keputusan Teknis ASPAL)."""
     return _password_hasher.hash(plain_password)
 
 
 def verify_password(plain_password: str, password_hash: str) -> bool:
-    """Verifikasi password terhadap hash Argon2id."""
     try:
         return _password_hasher.verify(password_hash, plain_password)
     except (VerifyMismatchError, InvalidHashError, VerificationError):
@@ -58,12 +56,10 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
 
 
 def generate_refresh_token() -> str:
-    """Menghasilkan refresh token acak kriptografis."""
     return secrets.token_urlsafe(48)
 
 
 def hash_refresh_token(raw_refresh_token: str) -> str:
-    """Simpan refresh token di database sebagai hash SHA-256 (bukan plaintext)."""
     return hashlib.sha256(raw_refresh_token.encode("utf-8")).hexdigest()
 
 
@@ -75,7 +71,6 @@ def create_access_token(
     now: datetime | None = None,
     expires_delta: timedelta | None = None,
 ) -> tuple[str, datetime]:
-    """Membuat JWT access token dengan masa berlaku default 15 menit."""
     issued_at = ensure_utc(now or utc_now())
     expires_at = issued_at + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
     payload = {
@@ -96,7 +91,6 @@ def decode_access_token(
     *,
     now: datetime | None = None,
 ) -> dict[str, object]:
-    """Decode dan verifikasi signature serta expiry JWT access token."""
     try:
         payload = jwt.decode(
             token,
@@ -147,7 +141,6 @@ def build_current_user_dependency(
     *,
     now_fn: Callable[[], datetime] = utc_now,
 ):
-    """Factory dependency autentikasi JWT nyata dengan pengecekan sesi aktif di DB."""
 
     def _get_current_user(
         credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),

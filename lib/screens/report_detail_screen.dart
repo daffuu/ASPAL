@@ -9,7 +9,6 @@ import '../widgets/severity.dart';
 import '../widgets/status_badge.dart';
 
 class ReportDetailScreen extends StatefulWidget {
-  // (1) data yang DITERIMA dari Home
   final Report report;
 
   const ReportDetailScreen({super.key, required this.report});
@@ -19,25 +18,22 @@ class ReportDetailScreen extends StatefulWidget {
 }
 
 class _ReportDetailScreenState extends State<ReportDetailScreen> {
-  // (2) menyimpan catatan yang dikirim balik dari form
   String? _catatan;
 
-  // (3) buka form, TUNGGU hasilnya, lalu tampilkan
   Future<void> _bukaFormCatatan() async {
     final hasil = await Navigator.pushNamed<String>(
       context,
       AppRoutes.catatanForm,
     );
-    if (!mounted || hasil == null) return; // null = pengguna batal
+    if (!mounted || hasil == null) return;
     setState(() => _catatan = hasil);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Catatan berhasil disimpan')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Catatan berhasil disimpan')));
   }
 
   @override
   Widget build(BuildContext context) {
-    // Di dalam State, data widget dibaca dengan "widget.report"
     final r = widget.report;
 
     return Scaffold(
@@ -170,7 +166,11 @@ class _TextBlock extends StatelessWidget {
       ),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 14, height: 1.6, color: AppColors.text),
+        style: const TextStyle(
+          fontSize: 14,
+          height: 1.6,
+          color: AppColors.text,
+        ),
       ),
     );
   }
@@ -196,7 +196,11 @@ class _Hero extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.bottomCenter,
                 end: Alignment.topCenter,
-                colors: [Color(0x80000000), Color(0x00000000), Color(0x33000000)],
+                colors: [
+                  Color(0x80000000),
+                  Color(0x00000000),
+                  Color(0x33000000),
+                ],
               ),
             ),
           ),
@@ -212,7 +216,11 @@ class _Hero extends StatelessWidget {
           Positioned(
             top: 16,
             right: 16,
-            child: _CircleButton(icon: Icons.share_outlined, size: 16, onTap: () {}),
+            child: _CircleButton(
+              icon: Icons.share_outlined,
+              size: 16,
+              onTap: () {},
+            ),
           ),
           Positioned(
             bottom: 12,
@@ -240,7 +248,11 @@ class _Hero extends StatelessWidget {
 }
 
 class _CircleButton extends StatelessWidget {
-  const _CircleButton({required this.icon, required this.size, required this.onTap});
+  const _CircleButton({
+    required this.icon,
+    required this.size,
+    required this.onTap,
+  });
 
   final IconData icon;
   final double size;
@@ -264,7 +276,11 @@ class _CircleButton extends StatelessWidget {
 }
 
 class _InfoTile extends StatelessWidget {
-  const _InfoTile({required this.label, required this.value, required this.icon});
+  const _InfoTile({
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
 
   final String label;
   final String value;
@@ -350,7 +366,11 @@ class _LocationCard extends StatelessWidget {
                         color: AppColors.primary,
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.place, size: 16, color: Colors.white),
+                      child: const Icon(
+                        Icons.place,
+                        size: 16,
+                        color: Colors.white,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Container(
@@ -396,7 +416,10 @@ class _LocationCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFFEFF6FF),
                     borderRadius: BorderRadius.circular(8),
@@ -404,7 +427,11 @@ class _LocationCard extends StatelessWidget {
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.navigation_outlined, size: 10, color: AppColors.primary),
+                      Icon(
+                        Icons.navigation_outlined,
+                        size: 10,
+                        color: AppColors.primary,
+                      ),
                       SizedBox(width: 4),
                       Text(
                         'Navigasi',
@@ -470,8 +497,14 @@ class _ActionBar extends StatelessWidget {
                   foregroundColor: AppColors.danger,
                   backgroundColor: const Color(0xFFFEF2F2),
                   side: const BorderSide(color: Color(0xFFFECACA)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  textStyle: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -490,8 +523,11 @@ class _ActionBar extends StatelessWidget {
                         child: const Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(Icons.check_circle_outline,
-                                size: 16, color: Color(0xFF15803D)),
+                            Icon(
+                              Icons.check_circle_outline,
+                              size: 16,
+                              color: Color(0xFF15803D),
+                            ),
                             SizedBox(width: 8),
                             Text(
                               'Sudah Terkirim',
@@ -507,14 +543,18 @@ class _ActionBar extends StatelessWidget {
                     : FilledButton.icon(
                         onPressed: () {},
                         icon: const Icon(Icons.send_rounded, size: 16),
-                        label: Text(status == ReportStatus.gagalTerkirim
-                            ? 'Kirim Ulang'
-                            : 'Kirim Sekarang'),
+                        label: Text(
+                          status == ReportStatus.gagalTerkirim
+                              ? 'Kirim Ulang'
+                              : 'Kirim Sekarang',
+                        ),
                         style: FilledButton.styleFrom(
                           backgroundColor: AppColors.primary,
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           textStyle: const TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 14),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),

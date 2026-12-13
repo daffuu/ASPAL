@@ -42,8 +42,10 @@ void main() {
       expect(readSession.refreshToken, equals('refresh-token-abc'));
       expect(readSession.tokenExpiresAt, equals(testSession.tokenExpiresAt));
       expect(readSession.loggedInAt, equals(testSession.loggedInAt));
-      expect(readSession.offlineSessionExpiresAt,
-          equals(testSession.offlineSessionExpiresAt));
+      expect(
+        readSession.offlineSessionExpiresAt,
+        equals(testSession.offlineSessionExpiresAt),
+      );
     });
 
     test('Menghapus sesi dari secure storage', () async {
@@ -72,10 +74,12 @@ void main() {
       expect(updated!.accessToken, equals('new-access-token'));
       expect(updated.refreshToken, equals('new-refresh-token'));
       expect(updated.tokenExpiresAt, equals(newExpiresAt));
-      // User ID dan offline session tetap utuh
+
       expect(updated.userId, equals('usr-123'));
-      expect(updated.offlineSessionExpiresAt,
-          equals(testSession.offlineSessionExpiresAt));
+      expect(
+        updated.offlineSessionExpiresAt,
+        equals(testSession.offlineSessionExpiresAt),
+      );
     });
   });
 
@@ -87,25 +91,27 @@ void main() {
       profileCacheService = ProfileCacheService();
     });
 
-    test('Menyimpan dan membaca cache profil non-sensitif dalam format JSON',
-        () async {
-      final now = DateTime.parse('2026-11-19T12:00:00.000Z');
-      final user = User(
-        userId: 'usr-456',
-        displayName: 'Daffa Valiant',
-        email: 'daffa@aspal.id',
-        updatedAt: now,
-      );
+    test(
+      'Menyimpan dan membaca cache profil non-sensitif dalam format JSON',
+      () async {
+        final now = DateTime.parse('2026-11-19T12:00:00.000Z');
+        final user = User(
+          userId: 'usr-456',
+          displayName: 'Daffa Valiant',
+          email: 'daffa@aspal.id',
+          updatedAt: now,
+        );
 
-      await profileCacheService.saveProfile(user);
+        await profileCacheService.saveProfile(user);
 
-      final cached = await profileCacheService.getProfile();
-      expect(cached, isNotNull);
-      expect(cached!.userId, equals('usr-456'));
-      expect(cached.displayName, equals('Daffa Valiant'));
-      expect(cached.email, equals('daffa@aspal.id'));
-      expect(cached.updatedAt, equals(now));
-    });
+        final cached = await profileCacheService.getProfile();
+        expect(cached, isNotNull);
+        expect(cached!.userId, equals('usr-456'));
+        expect(cached.displayName, equals('Daffa Valiant'));
+        expect(cached.email, equals('daffa@aspal.id'));
+        expect(cached.updatedAt, equals(now));
+      },
+    );
 
     test('Menghapus cache profil dari SharedPreferences', () async {
       final user = const User(
@@ -150,35 +156,39 @@ void main() {
       offlineSessionExpiresAt: now.add(const Duration(days: 30)),
     );
 
-    test('Menyimpan sesi sekaligus membuat cache profil non-sensitif', () async {
-      await localDataSource.saveSession(validSession);
+    test(
+      'Menyimpan sesi sekaligus membuat cache profil non-sensitif',
+      () async {
+        await localDataSource.saveSession(validSession);
 
-      final session = await localDataSource.getSession();
-      expect(session, isNotNull);
-      expect(session!.userId, equals('usr-999'));
+        final session = await localDataSource.getSession();
+        expect(session, isNotNull);
+        expect(session!.userId, equals('usr-999'));
 
-      final cachedProfile = await localDataSource.getCachedProfile();
-      expect(cachedProfile, isNotNull);
-      expect(cachedProfile!.displayName, equals('Hasyfi Zharfan'));
-      expect(cachedProfile.email, equals('hasyfi@aspal.id'));
-    });
+        final cachedProfile = await localDataSource.getCachedProfile();
+        expect(cachedProfile, isNotNull);
+        expect(cachedProfile!.displayName, equals('Hasyfi Zharfan'));
+        expect(cachedProfile.email, equals('hasyfi@aspal.id'));
+      },
+    );
 
-    test('Menghapus sesi membersihkan secure storage dan cache profil', () async {
-      await localDataSource.saveSession(validSession);
-      expect(await localDataSource.getSession(), isNotNull);
-      expect(await localDataSource.getCachedProfile(), isNotNull);
+    test(
+      'Menghapus sesi membersihkan secure storage dan cache profil',
+      () async {
+        await localDataSource.saveSession(validSession);
+        expect(await localDataSource.getSession(), isNotNull);
+        expect(await localDataSource.getCachedProfile(), isNotNull);
 
-      await localDataSource.clearSession();
-      expect(await localDataSource.getSession(), isNull);
-      expect(await localDataSource.getCachedProfile(), isNull);
-    });
+        await localDataSource.clearSession();
+        expect(await localDataSource.getSession(), isNull);
+        expect(await localDataSource.getCachedProfile(), isNull);
+      },
+    );
 
     test('hasValidOfflineSession mengecek validitas batas 30 hari', () async {
-      // Sesi masih berlaku
       await localDataSource.saveSession(validSession);
       expect(await localDataSource.hasValidOfflineSession(), isTrue);
 
-      // Sesi kedaluwarsa 31 hari lalu
       final expiredSession = validSession.copyWith(
         offlineSessionExpiresAt: now.subtract(const Duration(days: 1)),
       );

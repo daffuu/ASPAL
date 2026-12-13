@@ -239,41 +239,42 @@ void main() {
     expect(await original.exists(), isTrue);
   });
 
-  test('media besar diperkecil dan jumlah byte file akhir diverifikasi', () async {
-    // Uncompressed 1024 × 1024, 24-bit BMP, with a deterministic noise pattern.
-    const side = 1024;
-    final input = Uint8List(54 + side * side * 3);
-    final header = ByteData.sublistView(input);
-    input.setAll(0, [0x42, 0x4d]);
-    for (final (offset, value) in [
-      (2, input.length),
-      (10, 54),
-      (14, 40),
-      (18, side),
-      (22, side),
-    ]) {
-      header.setUint32(offset, value, Endian.little);
-    }
-    header.setUint16(26, 1, Endian.little);
-    header.setUint16(28, 24, Endian.little);
-    final random = Random(42);
-    for (var i = 54; i < input.length; i++) {
-      input[i] = random.nextInt(256);
-    }
-    final result = await photos.prepare(input);
-    final file = await photos.persist(result);
-    expect(await file.length(), inInclusiveRange(1, ReportPhotos.limit));
-    expect(await file.length(), result.length);
-    await expectLater(photos.persist(input), throwsFormatException);
-    await expectLater(photos.prepare(Uint8List(5)), throwsA(anything));
-    final outside = await File(path.join(dir.path, 'outside.photo'))
-        .writeAsBytes(png);
-    await photos.discard(outside.path);
-    expect(await outside.exists(), isTrue);
-  });
+  test(
+    'media besar diperkecil dan jumlah byte file akhir diverifikasi',
+    () async {
+      const side = 1024;
+      final input = Uint8List(54 + side * side * 3);
+      final header = ByteData.sublistView(input);
+      input.setAll(0, [0x42, 0x4d]);
+      for (final (offset, value) in [
+        (2, input.length),
+        (10, 54),
+        (14, 40),
+        (18, side),
+        (22, side),
+      ]) {
+        header.setUint32(offset, value, Endian.little);
+      }
+      header.setUint16(26, 1, Endian.little);
+      header.setUint16(28, 24, Endian.little);
+      final random = Random(42);
+      for (var i = 54; i < input.length; i++) {
+        input[i] = random.nextInt(256);
+      }
+      final result = await photos.prepare(input);
+      final file = await photos.persist(result);
+      expect(await file.length(), inInclusiveRange(1, ReportPhotos.limit));
+      expect(await file.length(), result.length);
+      await expectLater(photos.persist(input), throwsFormatException);
+      await expectLater(photos.prepare(Uint8List(5)), throwsA(anything));
+      final outside = await File(path.join(dir.path, 'outside.photo'))
+          .writeAsBytes(png);
+      await photos.discard(outside.path);
+      expect(await outside.exists(), isTrue);
+    },
+  );
 
   test('media non-JPEG/PNG berukuran <= 2 MB tetap dikonversi ke PNG valid dan thumbnail berhasil', () async {
-    // Uncompressed 4 × 4, 24-bit BMP (102 bytes <= 2 MB, bukan JPEG/PNG).
     const side = 4;
     final smallBmp = Uint8List(54 + side * side * 3);
     final header = ByteData.sublistView(smallBmp);
@@ -407,7 +408,7 @@ void main() {
     await tapLabel('Selanjutnya (Isi Detail Laporan)');
     final save = find.widgetWithText(OutlinedButton, 'Simpan Draft');
     await tester.ensureVisible(save);
-    // Run the actual button callback with the real event loop for native SQLite.
+
     await tester.runAsync(() async {
       observed.inserted = Completer<Report>();
       tester.widget<OutlinedButton>(save).onPressed!();

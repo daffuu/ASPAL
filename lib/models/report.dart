@@ -1,4 +1,3 @@
-/// Status pengiriman laporan sesuai siklus PRD.
 enum ReportStatus {
   draft('Draft'),
   menungguSinyal('Menunggu Sinyal'),
@@ -9,17 +8,13 @@ enum ReportStatus {
   const ReportStatus(this.label);
   final String label;
 
-  /// Laporan yang sudah terkirim atau sedang mengirim/menunggu sinyal
-  /// tidak boleh diedit (dikunci selama proses sinkronisasi).
   bool get canEdit =>
       this == ReportStatus.draft || this == ReportStatus.gagalTerkirim;
 
-  /// Hanya draft dan gagal terkirim yang boleh dihapus.
   bool get canDelete =>
       this == ReportStatus.draft || this == ReportStatus.gagalTerkirim;
 }
 
-/// Model data utama aplikasi ASPAL: satu laporan kerusakan jalan.
 class Report {
   final String id;
   final ReportStatus status;
@@ -27,8 +22,8 @@ class Report {
   final String address;
   final String time;
   final String imageUrl;
-  final String type; // kategori kerusakan
-  final int severity; // 0 = Ringan ... 3 = Sangat Parah
+  final String type;
+  final int severity;
   final String notes;
   final String? photoLocalPath;
   final double? latitude;
@@ -55,8 +50,6 @@ class Report {
     this.retryCount = 0,
   });
 
-  /// Buat salinan baru dengan data yang diubah.
-  /// id, coordinates, dan time sengaja tidak bisa diubah lewat sini.
   Report copyWith({
     ReportStatus? status,
     String? address,

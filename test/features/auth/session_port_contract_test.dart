@@ -127,18 +127,15 @@ void main() {
     test('Sesi offline bertahan selama <30 hari walau jaringan gagal refresh, dan berakhir >30 hari', () async {
       await repository.login(email: 'zaki@aspal.id', password: 'Password123!');
 
-      // Maju 20 hari, jaringan offline saat refresh -> transientError, sesi offline tetap valid
       clock.advance(const Duration(days: 20));
       fakeApiClient.nextError = TestFixtures.offlineError;
       expect(await sessionPort.refreshSession(), RefreshOutcome.transientError);
 
-      // Masih offline saat aplikasi dibuka ulang
       fakeApiClient.nextError = TestFixtures.offlineError;
       final restoredOffline = await repository.restoreSession();
       expect(restoredOffline, isNotNull);
       expect(restoredOffline!.userId, TestFixtures.userAId);
 
-      // Maju melewati batas 30 hari -> sesi berakhir
       clock.advance(const Duration(days: 11));
       expect(await sessionPort.refreshSession(), RefreshOutcome.expired);
       expect(await sessionPort.currentSession(), isNull);

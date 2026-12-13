@@ -38,24 +38,18 @@ class AuthRepositoryImpl implements AuthRepository {
   bool _isSigningOut = false;
   String? _lastExpiredUserId;
 
-  /// Stream perubahan snapshot sesi sesuai kontrak P0 `SessionPort.sessionChanges`.
   Stream<SessionSnapshot?> get sessionChanges =>
       _sessionChangesController.stream;
 
-  /// Stream perubahan sesi lengkap (termasuk token terbaru) untuk sinkronisasi `AuthController`.
   Stream<AuthSession?> get authSessionChanges =>
       _authSessionChangesController.stream;
 
-  /// Stream ID pengguna yang sesinya kedaluwarsa/dicabut server (FR-02).
   Stream<String> get sessionExpiredEvents => _sessionExpiredController.stream;
 
-  /// ID pengguna terakhir yang sesinya berakhir dan memerlukan login ulang.
   String? get lastExpiredUserId => _lastExpiredUserId;
 
-  /// Waktu kini sesuai clock repository (berguna untuk konsistensi test dengan clock buatan).
   DateTime now() => _nowFn();
 
-  /// Membaca sesi tersimpan langsung dari secure storage tanpa memicu refresh jaringan.
   Future<AuthSession?> getLocalSession() => _local.getSession();
 
   int _nextGeneration([int? existingGeneration]) {
@@ -83,15 +77,12 @@ class AuthRepositoryImpl implements AuthRepository {
     _emitSession(null);
   }
 
-  /// Menandai bahwa alur logout sedang berlangsung agar refresh in-flight
-  /// tidak menulis ulang token setelah pengguna menekan keluar.
   void beginSignOutGuard() {
     _logoutEpoch++;
     _isSigningOut = true;
     _refreshes.clear();
   }
 
-  /// Membatalkan guard logout jika proses cleanup gagal sebelum sesi dihapus.
   void abortSignOutGuard() {
     _isSigningOut = false;
   }
@@ -197,13 +188,10 @@ class AuthRepositoryImpl implements AuthRepository {
           await _remote.logout(accessToken: session.accessToken);
           isServerNotified = true;
         } catch (e) {
-          // Gangguan jaringan saat logout ke server tidak boleh membatalkan
-          // pembersihan sesi lokal di perangkat pengguna.
           serverError = e.toString();
         }
       }
 
-      // Hapus sesi autentikasi dan cache profil (Device_ID tidak disentuh)
       await _local.clearSession();
       _lastExpiredUserId = null;
       _nextGeneration(session?.sessionGeneration);
@@ -232,15 +220,11 @@ class AuthRepositoryImpl implements AuthRepository {
       session.sessionGeneration,
     );
 
-    // Periksa apakah masa berlaku sesi offline (30 hari) telah habis
     if (session.isOfflineSessionExpired(now: now)) {
-      // Sesi habis: bersihkan token sesi lokal tanpa menghapus draft laporan/followup
       await _expireOfflineSession(session);
       return null;
     }
 
-    // Jika access token sudah kedaluwarsa tetapi sesi offline masih valid,
-    // coba perbarui access token jika online.
     final needsRefresh = session.isAccessTokenExpired(
       now: now.add(const Duration(minutes: 1)),
     );
@@ -249,16 +233,12 @@ class AuthRepositoryImpl implements AuthRepository {
         final updatedSession = await _refresh(session);
         return updatedSession;
       } on NetworkException {
-        // Gangguan jaringan tidak otomatis dianggap sebagai sesi dicabut.
-        // Pengguna tetap dapat menggunakan aplikasi secara offline.
         _emitSession(session);
         return session;
       } on ServerException {
-        // Gangguan server sementara juga tidak membatalkan sesi lokal offline.
         _emitSession(session);
         return session;
       } on InvalidTokenException {
-        // Refresh token ditolak oleh server -> sesi tidak valid.
         return null;
       } catch (_) {
         _emitSession(session);
@@ -291,7 +271,6 @@ class AuthRepositoryImpl implements AuthRepository {
     return _refresh(session);
   }
 
-  /// Versi terklasifikasi untuk kontrak P0 `SessionPort.refreshSession()`.
   Future<RefreshOutcome> refreshSessionOutcome() async {
     try {
       await refreshSession();
@@ -307,8 +286,6 @@ class AuthRepositoryImpl implements AuthRepository {
     }
   }
 
-  /// Helper single-retry untuk panggilan terautentikasi yang menerima 401:
-  /// memicu refresh single-flight dan mengulang aksi tepat 1 kali.
   Future<T> runWithSingleRetryOnUnauthorized<T>(
     Future<T> Function(String accessToken) action,
   ) async {
@@ -352,8 +329,6 @@ class AuthRepositoryImpl implements AuthRepository {
         refreshToken: session.refreshToken,
       );
 
-      // Lindungi race condition: jika logout berjalan saat refresh in-flight,
-      // buang hasil refresh dan jangan hidupkan kembali sesi lama.
       if (_isSigningOut || _logoutEpoch != startEpoch) {
         throw const InvalidTokenException('Sesi telah dicabut oleh logout');
       }
@@ -392,12 +367,10 @@ class AuthRepositoryImpl implements AuthRepository {
 
       return updatedSession;
     } on InvalidTokenException {
-      // Jangan timpa/emit ulang jika sudah keluar karena logout eksplisit.
       if (!_isSigningOut && _logoutEpoch == startEpoch) {
         final currentStored = await _local.getSession();
         if (currentStored != null &&
             currentStored.refreshToken == session.refreshToken) {
-          // Hapus token sesi lokal saja; draft & antrean SQLite TIDAK dihapus (FR-02).
           await _local.clearSession();
           _emitSessionExpired(session.userId);
         }
@@ -428,7 +401,6 @@ class AuthRepositoryImpl implements AuthRepository {
       }
       return user;
     } on NetworkException {
-      // Offline fallback ke cache SharedPreferences
       final cached = await _local.getCachedProfile();
       if (cached != null && cached.userId == session.userId) return cached;
       return session.toUser();
@@ -489,8 +461,6 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<User?> getCachedProfile() async {
     return _local.getCachedProfile();
   }
-
-  // --- Implementasi TokenProvider (untuk API Client Ikhsan & Sync) ---
 
   @override
   Future<String?> getAccessToken() async {

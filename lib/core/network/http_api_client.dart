@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 
 import '../contracts/contracts.dart';
 
-/// Implementasi tunggal [ApiClient] berbasis package `http`.
 class HttpApiClient implements ApiClient {
   HttpApiClient({
     required this.baseUrl,
@@ -20,7 +19,6 @@ class HttpApiClient implements ApiClient {
   final http.Client _httpClient;
   final Duration timeout;
 
-  /// Origin server tanpa suffix `/api/v1` (untuk resolve URL media `/api/v1/...`).
   String get originBaseUrl {
     final trimmed = baseUrl.endsWith('/')
         ? baseUrl.substring(0, baseUrl.length - 1)

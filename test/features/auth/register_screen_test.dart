@@ -132,7 +132,6 @@ void main() {
       await tester.pumpWidget(buildTestWidget());
       await tester.pumpAndSettle();
 
-      // Email zaki@aspal.id sudah terdaftar di mock
       await tester.enterText(
         find.byKey(const Key('register-name')),
         'Zaki Kloning',
@@ -194,7 +193,6 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        // Buka Register dari Login lalu daftar -> Home harus menjadi root tanpa Login di back-stack.
         final toRegisterBtn = find.byKey(const Key('to-register-btn'));
         await tester.ensureVisible(toRegisterBtn);
         await tester.pumpAndSettle();

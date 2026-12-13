@@ -1,4 +1,3 @@
-"""Run with python -m app.core.cleanup_media against the API database and volume."""
 from datetime import UTC, datetime
 
 from app.core.database import SessionLocal

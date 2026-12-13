@@ -67,7 +67,6 @@ void main() {
           password: 'password123',
         );
 
-        // Buat controller baru (seperti simulasi restart aplikasi)
         final newController = AuthController(authRepository: authRepository);
         await newController.initialize();
 
@@ -85,7 +84,6 @@ void main() {
         password: 'password123',
       );
 
-      // Access token expired, tapi offline 30 hari masih berlaku
       final now = DateTime.now();
       final expiredAccessSession = session.copyWith(
         tokenExpiresAt: now.subtract(const Duration(minutes: 10)),
@@ -93,7 +91,6 @@ void main() {
       );
       await localDataSource.saveSession(expiredAccessSession);
 
-      // Simulasikan offline
       remoteDataSource.simulateNetworkError = true;
 
       final offlineController = AuthController(authRepository: authRepository);
@@ -105,13 +102,11 @@ void main() {
     });
 
     test('Alur login berhasil dan gagal', () async {
-      // Login gagal kredensial salah
       final fail = await authController.login('zaki@aspal.id', 'salah');
       expect(fail, isFalse);
       expect(authController.status, equals(AuthStatus.unauthenticated));
       expect(authController.errorMessage, isNotNull);
 
-      // Login berhasil
       final success = await authController.login(
         'zaki@aspal.id',
         'password123',
@@ -123,7 +118,6 @@ void main() {
     });
 
     test('Alur registrasi berhasil dan gagal', () async {
-      // Registrasi berhasil
       final success = await authController.register(
         name: 'Member Baru',
         email: 'member@aspal.id',
@@ -133,7 +127,6 @@ void main() {
       expect(authController.status, equals(AuthStatus.authenticated));
       expect(authController.currentUser?.displayName, equals('Member Baru'));
 
-      // Registrasi gagal email duplikat
       final duplicate = await authController.register(
         name: 'Member Lain',
         email: 'member@aspal.id',
@@ -183,7 +176,6 @@ void main() {
         },
       );
 
-      // Login lalu simpan sesi dengan access token kedaluwarsa untuk simulasi offline startup.
       final initial = await repo.login(
         email: 'zaki@aspal.id',
         password: 'password123',
@@ -200,7 +192,6 @@ void main() {
       expect(controller.status, AuthStatus.offlineAuthenticated);
       expect(controller.isOffline, isTrue);
 
-      // Jaringan kembali -> refreshSession() memperbarui controller & mempromosikan ke authenticated.
       remote.failRefreshWithNetwork = false;
       final refreshed = await repo.refreshSession();
       await Future<void>.delayed(Duration.zero);
@@ -208,7 +199,6 @@ void main() {
       expect(controller.status, AuthStatus.authenticated);
       expect(controller.isOffline, isFalse);
 
-      // Simulasikan sesi idle >15 menit lagi lalu logout online -> logout harus refresh token dulu!
       await localDataSource.saveSession(
         refreshed.copyWith(
           tokenExpiresAt: now.subtract(const Duration(minutes: 16)),
@@ -265,7 +255,6 @@ void main() {
       expect(controller.status, AuthStatus.sessionExpired);
       expect(syncPort.pausedUsers, contains('usr-track-001'));
 
-      // Login ulang dan uji updatePassword dengan InvalidTokenException.
       remote.failRefreshWithUnauthorized = false;
       await controller.login('zaki@aspal.id', 'password123');
       remote.failUpdateWithInvalidToken = true;
@@ -293,7 +282,6 @@ void main() {
       final userId = controller.currentUser!.userId;
       expect(controller.isAuthenticated, isTrue);
 
-      // Simulasikan isolate WorkManager membersihkan sesi di secure storage akibat 401/30 hari.
       await localDataSource.clearSession();
 
       await controller.verifySessionOnResume();

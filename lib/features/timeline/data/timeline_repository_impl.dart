@@ -83,7 +83,6 @@ class TimelineRepositoryImpl implements TimelineRepository {
         lastSyncedAt: now,
       );
     } on ApiFailure catch (error) {
-      // Hanya halaman pertama yang jatuh kembali ke cache saat offline/gangguan sementara.
       if (!error.isTransient || cursor != null) rethrow;
       final cached = await _local.listPosts(
         userId,

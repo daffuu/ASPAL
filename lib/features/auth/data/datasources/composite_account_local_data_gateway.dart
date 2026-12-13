@@ -2,13 +2,11 @@ import 'dart:collection';
 
 import '../../domain/repositories/account_local_data_gateway.dart';
 
-/// Implementasi gabungan gateway data lokal untuk mengagregasi
-/// pengecekan antrean dan pembersihan data dari berbagai modul anggota tim.
 class CompositeAccountLocalDataGateway implements AccountLocalDataGateway {
   CompositeAccountLocalDataGateway([List<AccountLocalDataGateway>? gateways])
-      : _gateways = gateways != null
-            ? List<AccountLocalDataGateway>.from(gateways)
-            : <AccountLocalDataGateway>[];
+    : _gateways = gateways != null
+          ? List<AccountLocalDataGateway>.from(gateways)
+          : <AccountLocalDataGateway>[];
 
   final List<AccountLocalDataGateway> _gateways;
 
@@ -46,15 +44,11 @@ class CompositeAccountLocalDataGateway implements AccountLocalDataGateway {
   }
 }
 
-/// Implementasi Mock in-memory dari [AccountLocalDataGateway]
-/// untuk keperluan unit test dan demonstrasi alur FR-03 sebelum
-/// database SQLite Hasyfi & Daffa siap diintegrasikan.
 class MockAccountLocalDataGateway implements AccountLocalDataGateway {
-  MockAccountLocalDataGateway({
-    Map<String, int>? initialUnsentCounts,
-  }) : _unsentCounts = initialUnsentCounts != null
-            ? Map<String, int>.from(initialUnsentCounts)
-            : <String, int>{};
+  MockAccountLocalDataGateway({Map<String, int>? initialUnsentCounts})
+    : _unsentCounts = initialUnsentCounts != null
+          ? Map<String, int>.from(initialUnsentCounts)
+          : <String, int>{};
 
   final Map<String, int> _unsentCounts;
   final Set<String> clearedUsers = <String>{};

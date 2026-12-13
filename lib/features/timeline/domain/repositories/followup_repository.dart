@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import '../../../../core/contracts/contracts.dart';
 import '../models/followup.dart';
 
-/// Kontrak domain pengelolaan tindak lanjut offline per akun aktif (FR-25 s.d. FR-27).
 abstract interface class FollowupRepository {
   Future<Followup> createDraft(
     String serverReportId, [
@@ -30,6 +29,5 @@ abstract interface class FollowupRepository {
     Uint8List bytes,
   );
 
-  /// Provider penggunaan kuota gabungan untuk StorageQuotaService (Hasyfi).
   Future<QuotaUsage> getUnsentUsage(String userId);
 }

@@ -1,7 +1,5 @@
 import 'package:sqflite/sqflite.dart';
 
-/// Penyimpanan per-akun pada tabel SQLite `account_state` (v2 Hasyfi + kolom cursor v3 Daffa)
-/// untuk timestamp cache timeline dan watermark/cursor pemeriksaan update followup.
 class TimelineWatermarkStore {
   const TimelineWatermarkStore(this._openDatabase);
 
@@ -81,7 +79,6 @@ class TimelineWatermarkStore {
     });
   }
 
-  /// Hanya mengosongkan kolom milik Modul 4 agar `last_sync_at` (Hasyfi) dan `device_id` tetap utuh.
   Future<void> clearUser(String userId) async {
     await (await _openDatabase()).update(
       'account_state',

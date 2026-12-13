@@ -1,4 +1,3 @@
-"""Wire representations returned by report and timeline serializers."""
 from typing import Annotated, Generic, Literal, TypeVar
 
 from pydantic import Field

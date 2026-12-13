@@ -2,8 +2,6 @@ import 'dart:async';
 
 import '../contracts/contracts.dart';
 
-/// Mengorkestrasi pemicu sinkronisasi foreground (debounce),
-/// pause saat logout/sesi habis, dan notifikasi batch selesai (FR-12, FR-16).
 class SyncOrchestrator {
   SyncOrchestrator({
     required this._syncPort,
@@ -81,7 +79,6 @@ class SyncOrchestrator {
     }
   }
 
-  /// Menunggu pengiriman notifikasi batch yang sedang berjalan (dipakai WorkManager).
   Future<void> drainNotifications() async {
     await Future<void>.delayed(Duration.zero);
     final pending = _lastNotificationFuture;
@@ -99,9 +96,7 @@ class SyncOrchestrator {
           _activeUserId = session.userId;
           await _syncPort.trigger(session.userId);
         }
-      } catch (_) {
-        // Kegagalan pemicu background/foreground tidak boleh crash UI.
-      }
+      } catch (_) {}
     });
   }
 

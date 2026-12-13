@@ -29,7 +29,6 @@ class FcmSendResult:
 
 
 def build_followup_notification_body(road_condition: str | None) -> str:
-    """Builds a lock-screen safe notification body without PII or location details."""
     label = _CONDITION_LABELS.get(road_condition or "")
     if label:
         return f"Ada pembaruan kondisi jalan ({label}) pada laporan Anda."
@@ -37,7 +36,6 @@ def build_followup_notification_body(road_condition: str | None) -> str:
 
 
 class FcmPushService:
-    """Wrapper over Firebase Admin SDK for FID-targeted FCM push notifications."""
 
     def __init__(
         self,

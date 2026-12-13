@@ -19,7 +19,6 @@ import '../../support/fake_ports.dart';
 import '../../support/test_fixtures.dart';
 import 'timeline_test_db.dart';
 
-/// Quota fake yang bisa menolak reservasi untuk menguji batas 100 item / 500 MB.
 class _CappedQuotaPort extends FakeStorageQuotaPort {
   static const int maxItems = 100;
   static const int maxBytes = 500000000;
@@ -129,7 +128,6 @@ void main() {
         expect(draft.userId, TestFixtures.userBId);
         expect(sync.triggeredUsers, isEmpty);
 
-        // Draft tanpa roadCondition tidak bisa dikirim.
         await expectLater(
           repo.submitFollowup(
             'srv-rpt-001',
@@ -139,7 +137,6 @@ void main() {
           throwsFormatException,
         );
 
-        // Simpan foto opsional melalui helper foto bersama.
         final savedPhoto = await repo.prepareAndPersistPhoto(
           await _samplePngBytes(),
         );
@@ -147,7 +144,6 @@ void main() {
         expect(savedPhoto.sizeBytes, lessThanOrEqualTo(2000000));
         expect(await File(savedPhoto.path).exists(), isTrue);
 
-        // Submit draft memakai UUID sama -> MENUNGGU_SINYAL & trigger sync.
         final submitted = await repo.submitFollowup(
           'srv-rpt-001',
           FollowupContent(
@@ -162,7 +158,6 @@ void main() {
         expect(submitted.syncStatus, SyncStatus.menungguSinyal);
         expect(sync.triggeredUsers, [TestFixtures.userBId]);
 
-        // Terkunci saat MENUNGGU_SINYAL: tidak bisa edit atau hapus.
         expect(
           await repo.updateFollowup(
             draft.followupId,
@@ -176,7 +171,6 @@ void main() {
         expect(usage.itemCount, 1);
         expect(usage.byteCount, greaterThan(savedPhoto.sizeBytes));
 
-        // Provider kuota gabungan yang kompatibel dengan ReportQuota (Hasyfi).
         final quotaItems = await followupQuotaItems(
           await store.database,
           TestFixtures.userBId,
@@ -192,7 +186,6 @@ void main() {
         await expectLater(repo.createDraft('srv-rpt-002'), throwsStateError);
         expect(quota.activeReservations, 0);
 
-        // Uji batas 500 MB (500.000.000 byte) saat item masih di bawah 100.
         quota.setUsage(TestFixtures.userBId, 10, 500000000);
         await expectLater(repo.createDraft('srv-rpt-003'), throwsStateError);
         expect(quota.activeReservations, 0);
@@ -306,7 +299,6 @@ void main() {
         isNull,
       );
 
-      // Lease kedaluwarsa -> pulih ke MENUNGGU_SINYAL tanpa kurangi jatah retry.
       clock.advance(const Duration(minutes: 3));
       expect(
         await adapter.recoverExpiredClaims(TestFixtures.userBId, clock.now()),
@@ -314,7 +306,6 @@ void main() {
       );
       expect((await repo.getFollowupById(queued.followupId))!.retryCount, 0);
 
-      // Release claim (offline/sesi) juga tidak mengurangi jatah retry.
       session.emitSession(TestFixtures.sessionUserB(generation: 2));
       expect(
         await adapter.claimNextDue(
@@ -334,7 +325,6 @@ void main() {
       await adapter.releaseClaim(claim2);
       expect((await repo.getFollowupById(queued.followupId))!.retryCount, 0);
 
-      // Transient error -> markRetry 30 detik.
       final claim3 = (await adapter.claimNextDue(
         TestFixtures.userBId,
         clock.now(),
@@ -357,7 +347,6 @@ void main() {
         isNull,
       );
 
-      // Setelah 30 detik -> claim lagi -> markSent sukses + hapus foto asli + update feed_posts.
       clock.advance(const Duration(seconds: 30));
       final claim4 = (await adapter.claimNextDue(
         TestFixtures.userBId,

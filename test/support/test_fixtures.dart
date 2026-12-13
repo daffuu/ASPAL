@@ -1,6 +1,5 @@
 import 'package:aspal/core/contracts/contracts.dart';
 
-/// Fixture standar P0 untuk pengembangan paralel 4 modul.
 class TestFixtures {
   TestFixtures._();
 

@@ -5,10 +5,6 @@ import 'package:sqflite/sqflite.dart';
 
 import '../contracts/contracts.dart';
 
-/// Mengelola registrasi dan deaktivasi perangkat (`user_devices`) ke backend ASPAL.
-///
-/// Menjaga kegagalan jaringan atau Firebase tidak pernah menghambat login,
-/// pembuatan laporan, sinkronisasi, maupun logout offline.
 class DeviceRegistrationService {
   DeviceRegistrationService({
     required this._apiClient,
@@ -86,9 +82,7 @@ class DeviceRegistrationService {
           _lastSyncedFid == null) {
         await syncCurrentDevice();
       }
-    } catch (_) {
-      // Abaikan error membaca state lokal.
-    }
+    } catch (_) {}
   }
 
   Future<bool> syncCurrentDevice({
@@ -151,7 +145,6 @@ class DeviceRegistrationService {
         try {
           await onRequestFid!();
         } catch (_) {
-          // Kegagalan meminta FID saat offline/sementara akan dicoba lagi saat reconnect.
         } finally {
           _requestingFid = false;
         }
@@ -206,7 +199,6 @@ class DeviceRegistrationService {
     }
   }
 
-  /// Menonaktifkan registrasi perangkat saat logout (best-effort; tidak gagal saat offline).
   Future<void> deactivateOnLogout({String? accessToken}) async {
     _lastSyncedUserId = null;
     _lastSyncedFid = null;
@@ -226,7 +218,6 @@ class DeviceRegistrationService {
             .timeout(const Duration(seconds: 4));
       }
     } catch (_) {
-      // Logout offline tetap harus berhasil membersihkan sesi lokal.
     } finally {
       await _clearState();
     }

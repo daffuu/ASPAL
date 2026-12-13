@@ -16,7 +16,6 @@ import '../domain/repositories/timeline_repository.dart';
 import 'public_report_detail_screen.dart';
 import 'timeline_widgets.dart';
 
-/// Tab beranda timeline laporan publik (M4-B: FR-21, FR-22, FR-24).
 class TimelineTab extends StatefulWidget {
   const TimelineTab({
     super.key,
@@ -128,7 +127,7 @@ class _TimelineTabState extends State<TimelineTab> {
         limit: _pageLimit,
       );
       if (!mounted || seq != _requestSeq) return;
-      // Segarkan header setelah request selesai bila HttpApiClient merotasi JWT.
+
       await _refreshAuthHeaders();
       if (!mounted || seq != _requestSeq) return;
       setState(() {

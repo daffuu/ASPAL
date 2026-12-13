@@ -3,7 +3,6 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'notification_service.dart';
 
-/// Abstraksi tipis atas plugin platform agar logika notifikasi dapat diuji tanpa platform channel nyata.
 abstract interface class LocalNotificationGateway {
   Future<bool> initialize({
     required String defaultAndroidIcon,
@@ -29,7 +28,6 @@ abstract interface class LocalNotificationGateway {
   Future<String?> getLaunchNotificationPayload();
 }
 
-/// Implementasi gateway menggunakan `flutter_local_notifications`.
 class FlutterLocalNotificationGateway implements LocalNotificationGateway {
   FlutterLocalNotificationGateway({FlutterLocalNotificationsPlugin? plugin})
     : _plugin = plugin ?? FlutterLocalNotificationsPlugin();

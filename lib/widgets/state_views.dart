@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-/// Tampilan saat data sedang dimuat.
 class LoadingView extends StatelessWidget {
   final String message;
   const LoadingView({super.key, this.message = 'Memuat data...'});
@@ -20,7 +19,6 @@ class LoadingView extends StatelessWidget {
   }
 }
 
-/// Tampilan saat data berhasil dimuat tetapi kosong.
 class EmptyView extends StatelessWidget {
   final String message;
   final IconData icon;
@@ -49,7 +47,6 @@ class EmptyView extends StatelessWidget {
   }
 }
 
-/// Tampilan saat terjadi error, lengkap dengan tombol "Coba Lagi".
 class ErrorView extends StatelessWidget {
   final String message;
   final VoidCallback onRetry;
@@ -86,7 +83,6 @@ class ErrorView extends StatelessWidget {
   }
 }
 
-/// Banner pesan error kecil (dipakai di dalam form).
 class ErrorBanner extends StatelessWidget {
   final String message;
   const ErrorBanner({super.key, required this.message});

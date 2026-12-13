@@ -3,8 +3,6 @@ import 'dart:collection';
 import '../../../../core/contracts/ports.dart';
 import '../../domain/repositories/account_local_data_gateway.dart';
 
-/// Adapter untuk menjembatani [AccountLocalDataGateway] eksisting ke kontrak P0
-/// [AccountDataPort] tanpa memutus kompatibilitas modul laporan yang sudah berjalan.
 class AccountLocalDataGatewayPortAdapter implements AccountDataPort {
   const AccountLocalDataGatewayPortAdapter(this.gateway);
 
@@ -21,8 +19,6 @@ class AccountLocalDataGatewayPortAdapter implements AccountDataPort {
   }
 }
 
-/// Implementasi komposit kontrak P0 [AccountDataPort] yang dipakai Zaki (M1-C)
-/// untuk menggabungkan adapter data lokal milik Hasyfi (reports) dan Daffa (followups).
 class CompositeAccountDataPort implements AccountDataPort {
   CompositeAccountDataPort([List<AccountDataPort>? ports])
     : _ports = ports != null

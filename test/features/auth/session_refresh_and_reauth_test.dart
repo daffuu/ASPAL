@@ -13,7 +13,6 @@ import 'package:aspal/screens/login_screen.dart';
 import '../../support/fake_ports.dart';
 import '../../support/test_fixtures.dart';
 
-/// Remote datasource dengan kontrol async Completer untuk uji race condition & single-flight.
 class _ControlledAuthRemoteDataSource implements AuthRemoteDataSource {
   int refreshCalls = 0;
   int getProfileCalls = 0;
@@ -249,11 +248,10 @@ void main() {
       expect(controller.requiresReauth, isTrue);
       expect(controller.expiredUserId, TestFixtures.userAId);
       expect(fakeSyncPort.pausedUsers, contains(TestFixtures.userAId));
-      // Draft & antrean lokal akun A TIDAK boleh dihapus saat sesi berakhir (FR-02)
+
       expect(fakeAccountDataPort.clearedUsers, isEmpty);
       expect(await fakeAccountDataPort.countUnsent(TestFixtures.userAId), 4);
 
-      // Login ulang dengan akun yang sama -> resume & trigger antrean
       remote.failRefreshWithUnauthorized = false;
       final reloginOk = await controller.login('a@aspal.id', 'Password123!');
       expect(reloginOk, isTrue);
@@ -270,12 +268,11 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(fakeSyncPort.pausedUsers, contains(TestFixtures.userAId));
 
-      // User B masuk di perangkat yang sama
       remote.failRefreshWithUnauthorized = false;
       final ok = await controller.login('b@aspal.id', 'Password123!');
       expect(ok, isTrue);
       expect(controller.currentUser?.userId, TestFixtures.userBId);
-      // Akun A tetap paused (tidak di-resume atas nama akun B), hanya akun B di-trigger
+
       expect(fakeSyncPort.pausedUsers, contains(TestFixtures.userAId));
       expect(fakeSyncPort.triggeredUsers, [TestFixtures.userBId]);
     });
@@ -288,12 +285,10 @@ void main() {
       final inFlightRefresh = sessionPort.refreshSession();
       await Future<void>.delayed(Duration.zero);
 
-      // Pengguna menekan logout sebelum respons refresh tiba
       await controller.logout();
       expect(controller.status, AuthStatus.unauthenticated);
       expect(await local.getSession(), isNull);
 
-      // Respons refresh lama baru datang belakangan
       refreshCompleter.complete(
         AuthRemoteResponse(
           user: const User(
@@ -310,7 +305,7 @@ void main() {
 
       final outcome = await inFlightRefresh;
       expect(outcome, RefreshOutcome.expired);
-      // Sesi TIDAK boleh hidup kembali
+
       expect(await local.getSession(), isNull);
       expect(await sessionPort.currentSession(), isNull);
       expect(controller.isAuthenticated, isFalse);

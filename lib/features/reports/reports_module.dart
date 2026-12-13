@@ -92,12 +92,9 @@ class ReportsModule {
   final QueueAdapter? queue;
   final ReportLocalDataGateway gateway;
 
-  /// Mengantrekan semua draft laporan valid milik [userId] ke MENUNGGU_SINYAL.
-  /// Mengembalikan jumlah draft yang belum lengkap dan tetap disimpan sebagai DRAFT.
   Future<int> enqueueValidDrafts(String userId) =>
       _local.enqueue(userId, const <String>{}, includeDrafts: true);
 
-  /// Creates a ReportQueueAdapter wired to this module's database and photos.
   QueueAdapter createQueueAdapter(
     SessionPort sessions, {
     DateTime Function() clock = DateTime.now,

@@ -1,4 +1,3 @@
-/// Konstanta channel dan ID notifikasi stabil untuk modul ASPAL.
 class NotificationChannels {
   NotificationChannels._();
 
@@ -13,7 +12,6 @@ class NotificationChannels {
       'Notifikasi tindak lanjut baru dari pengguna lain pada laporan Anda.';
 }
 
-/// Konstanta ID notifikasi agar notifikasi sync dan tindak lanjut tidak saling menimpa.
 class NotificationIds {
   NotificationIds._();
 
@@ -21,7 +19,6 @@ class NotificationIds {
   static const int followupUpdateBase = 2000;
   static const int _followupRange = 900000;
 
-  /// Menghasilkan ID integer stabil dalam rentang 2000..901999 untuk followup server.
   static int forFollowupUpdate(String serverFollowupId) {
     var hash = 0x811c9dc5;
     for (final unit in serverFollowupId.codeUnits) {
@@ -32,7 +29,6 @@ class NotificationIds {
   }
 }
 
-/// Hasil pengecekan atau permintaan izin notifikasi runtime.
 enum NotificationPermissionStatus {
   granted,
   denied,
@@ -41,7 +37,6 @@ enum NotificationPermissionStatus {
   error,
 }
 
-/// Payload standar notifikasi lokal ASPAL.
 class NotificationMessage {
   const NotificationMessage({
     required this.id,
@@ -64,7 +59,6 @@ class NotificationMessage {
 
 typedef NotificationTapCallback = void Function(String? payload);
 
-/// Kontrak layanan notifikasi lokal yang dapat diinjeksi dan diuji.
 abstract interface class NotificationService {
   Future<bool> initialize({NotificationTapCallback? onNotificationTap});
 

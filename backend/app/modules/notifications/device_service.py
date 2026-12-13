@@ -20,7 +20,6 @@ def fail_pending_outbox_for_device(
     now: datetime,
     recipient_user_id: str | None = None,
 ) -> int:
-    """Marks pending outbox entries for a deactivated or reassigned device as FAILED."""
     q = select(NotificationOutboxTable).where(
         NotificationOutboxTable.device_id == device_id,
         NotificationOutboxTable.status == "PENDING",
@@ -69,7 +68,6 @@ def register_device(
     payload: DeviceRegistrationRequest,
     now: datetime | None = None,
 ) -> UserDeviceTable:
-    """Registers or updates an active device binding for the authenticated user."""
     current_time = ensure_utc(now or utc_now())
     max_retries = 2
 
@@ -88,7 +86,7 @@ def register_device(
                     "Tidak diizinkan mengambil alih perangkat aktif milik pengguna lain.",
                 )
 
-            # Enforce 1 active installation -> 1 account even if a previous device_id row held this FID.
+
             conflicting = db.scalars(
                 select(UserDeviceTable).where(
                     UserDeviceTable.firebase_installation_id == payload.firebase_installation_id,
@@ -154,7 +152,6 @@ def deactivate_device(
     device_id: str,
     now: datetime | None = None,
 ) -> UserDeviceTable:
-    """Deactivates a registered device owned by the authenticated user."""
     current_time = ensure_utc(now or utc_now())
     device = db.get(UserDeviceTable, device_id)
     if device is None:
@@ -179,7 +176,6 @@ def deactivate_devices_for_session(
     session_id: str,
     now: datetime | None = None,
 ) -> int:
-    """Deactivates devices bound to a logged-out session (caller commits)."""
     current_time = ensure_utc(now or utc_now())
     devices = db.scalars(
         select(UserDeviceTable).where(
@@ -198,7 +194,6 @@ def deactivate_other_session_devices(
     keep_session_id: str,
     now: datetime | None = None,
 ) -> int:
-    """Deactivates devices tied to revoked sessions after password change (caller commits)."""
     current_time = ensure_utc(now or utc_now())
     devices = db.scalars(
         select(UserDeviceTable).where(

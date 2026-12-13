@@ -1,12 +1,9 @@
 import '../../features/reports/domain/models/sync_status.dart';
 
-/// Jenis transaksi yang dikelola oleh Sync Engine dan Riwayat.
 enum SyncKind { report, followup }
 
-/// Hasil pembaruan sesi (refresh token).
 enum RefreshOutcome { valid, expired, transientError }
 
-/// Snapshot sesi autentikasi lintas modul (tanpa mengekspos password/secret ke log).
 class SessionSnapshot {
   const SessionSnapshot({
     required this.userId,
@@ -25,7 +22,6 @@ class SessionSnapshot {
   final int? logoutEpoch;
 }
 
-/// Representasi item antrean lintas modul untuk Sync Engine.
 class QueueItem {
   const QueueItem({
     required this.kind,
@@ -50,7 +46,6 @@ class QueueItem {
   final DateTime? createdAt;
 }
 
-/// Klaim atomik item antrean oleh worker/engine.
 class QueueClaim {
   const QueueClaim({
     required this.item,
@@ -65,7 +60,6 @@ class QueueClaim {
   final int sessionGeneration;
 }
 
-/// Bukti penerimaan dari server setelah upload/sinkronisasi berhasil.
 class SyncReceipt {
   const SyncReceipt({
     required this.clientUuid,
@@ -84,10 +78,8 @@ class SyncReceipt {
   final String? roadCondition;
 }
 
-/// Klasifikasi kegagalan API yang ternormalisasi.
 enum ApiFailureKind { transient, permanent, sessionExpired }
 
-/// Error ternormalisasi dari ApiClient.
 class ApiFailure implements Exception {
   const ApiFailure({
     required this.code,
@@ -111,7 +103,6 @@ class ApiFailure implements Exception {
   String toString() => 'ApiFailure($code, status=$httpStatus): $message';
 }
 
-/// Penggunaan kuota penyimpanan lokal gabungan (laporan + tindak lanjut).
 class QuotaUsage {
   const QuotaUsage({required this.itemCount, required this.byteCount});
 
@@ -119,7 +110,6 @@ class QuotaUsage {
   final int byteCount;
 }
 
-/// Ringkasan status antrean untuk indikator UI.
 class QueueState {
   const QueueState({
     this.pendingCount = 0,
@@ -138,7 +128,6 @@ class QueueState {
   int get totalUnsent => pendingCount + sendingCount + failedCount;
 }
 
-/// Item riwayat gabungan (laporan atau tindak lanjut).
 class HistoryItem {
   const HistoryItem({
     required this.kind,

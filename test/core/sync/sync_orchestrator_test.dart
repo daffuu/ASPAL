@@ -16,7 +16,7 @@ void main() {
         initialSession: TestFixtures.sessionUserA(),
       );
       final notifier = FakeNotificationPort();
-      // Gunakan FakeNotificationService untuk NotificationService
+
       final notifService = FakeNotificationService();
 
       final orchestrator = SyncOrchestrator(
@@ -97,7 +97,6 @@ void main() {
     );
     orchestrator.start();
 
-    // Terdapat 2 item gagal historis, namun batch kali ini mengirim 1 item baru dengan 0 gagal.
     syncPort.emitState(
       const QueueState(pendingCount: 1, sendingCount: 1, failedCount: 2),
     );
@@ -142,12 +141,10 @@ void main() {
     );
     orchestrator.start(enableTriggers: false);
 
-    // Perubahan konektivitas tidak memicu trigger tambahan di mode background.
     conn.setReachable(true);
     await Future<void>.delayed(const Duration(milliseconds: 30));
     expect(syncPort.triggeredUsers, isEmpty);
 
-    // Batch selesai tetap menghasilkan notifikasi FR-16 yang bisa di-drain sebelum isolate tutup.
     syncPort.emitState(const QueueState(pendingCount: 0, sendingCount: 1));
     syncPort.emitState(
       const QueueState(

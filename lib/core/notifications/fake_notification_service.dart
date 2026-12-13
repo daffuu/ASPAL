@@ -1,6 +1,5 @@
 import 'notification_service.dart';
 
-/// Implementasi palsu [NotificationService] untuk kebutuhan unit/widget testing.
 class FakeNotificationService implements NotificationService {
   FakeNotificationService({
     this.initializeResult = true,

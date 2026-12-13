@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// Token warna diambil dari index.css di Figma Make.
 class AppColors {
   static const primary = Color(0xFF1E3A8A);
-  static const accent = Color(0xFFF97316); // Safety Orange
+  static const accent = Color(0xFFF97316);
   static const background = Color(0xFFF8FAFC);
   static const surface = Color(0xFFFFFFFF);
   static const surfaceDim = Color(0xFFF1F5F9);

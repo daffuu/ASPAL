@@ -3,7 +3,6 @@ import '../domain/models/report.dart';
 import '../domain/models/report_validation.dart';
 import 'report_local_data_source.dart';
 
-/// Adapter riwayat laporan milik sendiri untuk komposisi HistoryPort lintas modul.
 class ReportHistoryAdapter implements HistoryPort {
   const ReportHistoryAdapter(
     this._local, {

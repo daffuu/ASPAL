@@ -1,6 +1,5 @@
 import '../../../core/contracts/contracts.dart';
 
-/// Komposisi non-UI Riwayat Saya gabungan (laporan + tindak lanjut) dan indikator antrean (M4-D).
 class CombinedHistoryService {
   const CombinedHistoryService({
     required this._reportHistory,
@@ -102,8 +101,6 @@ class CombinedHistoryService {
     await _sync.retry(kind, clientUuid);
   }
 
-  /// Mengantrekan ulang beberapa item gagal terpilih sekaligus lalu memicu satu
-  /// siklus sinkronisasi batch agar notifikasi batch tidak muncul N kali.
   Future<void> retryItems(List<HistoryItem> items) async {
     final userId = await _requireUserId();
     if (items.isEmpty) return;
@@ -151,8 +148,6 @@ class CombinedHistoryService {
     }
   }
 
-  /// Mengantrekan semua draf valid (laporan + tindak lanjut) lalu memicu sync.
-  /// Mengembalikan jumlah draf yang belum lengkap dan dibiarkan tetap DRAFT.
   Future<int> triggerSyncAll() async {
     final userId = await _requireUserId();
     var skipped = 0;

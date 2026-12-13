@@ -22,14 +22,6 @@ Future<void> fcmBackgroundHandler(RemoteMessage message) async {
   await handleBackgroundRemoteMessage(message);
 }
 
-/// Menangani pesan FCM pada background/terminated isolate secara aman dan terdeduplikasi.
-///
-/// - Jika sesi lokal tidak aktif (mis. setelah logout offline) atau `target_user_id`
-///   tidak cocok dengan pengguna aktif, pesan ditekan agar tidak membocorkan informasi.
-/// - Jika pesan memiliki `notification` payload (mis. dari Firebase Console), Android
-///   sudah menampilkannya; handler hanya mencatat event deduplikasi agar polling tidak ganda.
-/// - Jika pesan berupa data-only payload (dari backend FastAPI), handler menampilkan
-///   notifikasi lokal melalui [NotificationService] setelah memastikan belum pernah tampil.
 Future<bool> handleBackgroundRemoteMessage(
   RemoteMessage message, {
   Future<AuthSession?> Function()? readSession,
@@ -91,7 +83,6 @@ Future<bool> handleBackgroundRemoteMessage(
       );
     }
 
-    // Pesan dengan `notification` block sudah ditampilkan Android OS secara otomatis.
     if (message.notification != null || !isNew) {
       return false;
     }
@@ -167,7 +158,6 @@ class FcmNotificationService {
       if (initial != null) opened(initial);
       if (installationId.value == null) await messaging.register();
     } catch (_) {
-      // Resume retries initialization or registration after connectivity returns.
     } finally {
       _starting = false;
     }

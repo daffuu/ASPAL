@@ -2,11 +2,6 @@ import 'package:sqflite/sqflite.dart';
 
 import 'migration_v4.dart';
 
-/// SQLite migration v5 (I3-F.5 + rekonsiliasi I3-D):
-/// - Memastikan kolom lokasi I3-D (`photo_source`, `location_confirmed`) tersedia
-///   bagi instalasi v4 lama milik I3-F.5 tanpa menimpa data yang sudah ada.
-/// - Membuat tabel `notification_dedup` (beserta index) dan `device_registration_state`
-///   secara idempoten.
 Future<void> migrateV5(Database db) async {
   await ensureReportLocationColumns(db);
 

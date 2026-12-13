@@ -17,9 +17,6 @@ import '../features/reports/presentation/report_location_map.dart';
 import '../features/reports/report_form_service.dart';
 import '../theme/app_theme.dart';
 
-// ==========================================
-// HALAMAN UTAMA: KAMERA + GEO-TAGGING (FR-01, FR-02, FR-03, I3-D)
-// ==========================================
 class OfflineGeotaggingCamera extends StatefulWidget {
   const OfflineGeotaggingCamera({
     super.key,
@@ -84,7 +81,7 @@ class _OfflineGeotaggingCameraState extends State<OfflineGeotaggingCamera> {
           photo.source,
           photo.location?.accuracy,
         );
-        // Reset konfirmasi setiap kali foto berubah (termasuk EXIF sebagai titik awal).
+
         _locationConfirmed = false;
         _locationNotice = notice;
       });
@@ -138,7 +135,7 @@ class _OfflineGeotaggingCameraState extends State<OfflineGeotaggingCamera> {
         _latitude = loc.latitude;
         _longitude = loc.longitude;
         _accuracy = normalizeGpsAccuracy(loc.accuracy);
-        // Koordinat berubah -> reset konfirmasi lokasi.
+
         _locationConfirmed = false;
         _locationNotice = null;
       });
@@ -443,7 +440,6 @@ class _OfflineGeotaggingCameraState extends State<OfflineGeotaggingCamera> {
     );
   }
 
-  // --- NAVIGASI KE FORM DETAIL ---
   Future<void> _validateAndNext() async {
     final saved = await Navigator.push<bool>(
       context,
@@ -480,7 +476,6 @@ class _OfflineGeotaggingCameraState extends State<OfflineGeotaggingCamera> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Module label
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
@@ -545,7 +540,7 @@ class _OfflineGeotaggingCameraState extends State<OfflineGeotaggingCamera> {
               ],
             ),
           ],
-          // Photo picker area
+
           GestureDetector(
             onTap: _busy ? null : () => _showPickerOptions(context),
             child: AnimatedContainer(
@@ -664,7 +659,6 @@ class _OfflineGeotaggingCameraState extends State<OfflineGeotaggingCamera> {
             ),
           ),
 
-          // Location Info Card
           if (_hasPhoto || _hasCoordinates) ...[
             const SizedBox(height: 16),
             _LocationInfoCard(
@@ -689,7 +683,6 @@ class _OfflineGeotaggingCameraState extends State<OfflineGeotaggingCamera> {
             ),
           ],
 
-          // Remove photo button
           if (_hasPhoto) ...[
             const SizedBox(height: 6),
             Align(
@@ -729,7 +722,6 @@ class _OfflineGeotaggingCameraState extends State<OfflineGeotaggingCamera> {
 
           const SizedBox(height: 24),
 
-          // Next button
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
@@ -780,9 +772,6 @@ class _OfflineGeotaggingCameraState extends State<OfflineGeotaggingCamera> {
   }
 }
 
-// ==========================================
-// KARTU RINGKASAN & AKSI LOKASI (ASPAL THEME)
-// ==========================================
 class _LocationInfoCard extends StatelessWidget {
   const _LocationInfoCard({
     required this.photoSource,
@@ -1031,9 +1020,6 @@ Future<bool?> _confirmAtLocationDialog(
   ),
 );
 
-// ==========================================
-// PICKER OPTION TILE (BOTTOM SHEET)
-// ==========================================
 class _PickerOption extends StatelessWidget {
   const _PickerOption({
     required this.icon,
@@ -1113,9 +1099,6 @@ class _PickerOption extends StatelessWidget {
   }
 }
 
-// ==========================================
-// HALAMAN DETAIL LAPORAN / FORM DRAFT (FR-03, FR-04, FR-05, I3-D)
-// ==========================================
 class _DetailLaporanForm extends StatefulWidget {
   final File? imageFile;
   final Uint8List? imageBytes;
@@ -1217,7 +1200,7 @@ class _DetailLaporanFormState extends State<_DetailLaporanForm> {
       _longitude = parsedLng;
       _gpsSource = ReportGpsSource.manual;
       _accuracy = null;
-      // Setiap perubahan koordinat wajib mereset konfirmasi lokasi.
+
       _locationConfirmed = false;
       _locationNotice = null;
     });
@@ -1420,7 +1403,6 @@ class _DetailLaporanFormState extends State<_DetailLaporanForm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Module label
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -1451,7 +1433,6 @@ class _DetailLaporanFormState extends State<_DetailLaporanForm> {
                 ),
                 const SizedBox(height: 16),
 
-                // Thumbnail foto
                 ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: widget.imageBytes != null
@@ -1484,7 +1465,6 @@ class _DetailLaporanFormState extends State<_DetailLaporanForm> {
                 ),
                 const SizedBox(height: 16),
 
-                // Kartu Data Spasial & Konfirmasi Lokasi
                 _LocationInfoCard(
                   photoSource: _photoSource,
                   gpsSource: _gpsSource.isEmpty ? null : _gpsSource,
@@ -1592,7 +1572,6 @@ class _DetailLaporanFormState extends State<_DetailLaporanForm> {
                 ),
                 const SizedBox(height: 16),
 
-                // Keparahan
                 const _FormLabel('TINGKAT KEPARAHAN'),
                 DropdownButtonFormField<String>(
                   initialValue: _severity,
@@ -1607,7 +1586,6 @@ class _DetailLaporanFormState extends State<_DetailLaporanForm> {
                 ),
                 const SizedBox(height: 16),
 
-                // Deskripsi (tetap TextFormField terakhir pada form)
                 const _FormLabel('DESKRIPSI LAPORAN'),
                 TextFormField(
                   controller: _descController,
@@ -1620,7 +1598,6 @@ class _DetailLaporanFormState extends State<_DetailLaporanForm> {
                 ),
                 const SizedBox(height: 24),
 
-                // Action buttons
                 Row(
                   children: [
                     Expanded(

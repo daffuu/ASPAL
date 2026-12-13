@@ -335,10 +335,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Offline cache banner (FR-22)
         expect(find.textContaining('Mode offline'), findsOneWidget);
 
-        // FR-21 card fields & coordinate fallback when regionName is null
         expect(find.text('Lubang'), findsOneWidget);
         expect(find.text('Parah'), findsOneWidget);
         expect(find.text('Jl. Sudirman, Padang'), findsOneWidget);
@@ -349,7 +347,6 @@ void main() {
         expect(find.text('Retak'), findsOneWidget);
         expect(find.textContaining('-0.9471'), findsOneWidget);
 
-        // Pagination (FR-21)
         await tester.ensureVisible(find.text('Muat lebih banyak'));
         await tester.tap(find.text('Muat lebih banyak'));
         await tester.pumpAndSettle();
@@ -360,7 +357,6 @@ void main() {
           isTrue,
         );
 
-        // Filter category (FR-24)
         await tester.tap(
           find.byKey(const ValueKey('timeline-filter-category')),
         );
@@ -375,12 +371,10 @@ void main() {
         expect(find.text('Retak'), findsNothing);
         expect(find.text('Reset'), findsOneWidget);
 
-        // Reset filter
         await tester.tap(find.text('Reset'));
         await tester.pumpAndSettle();
         expect(timelineRepo.timelineCalls.last.filter.category, isNull);
 
-        // Tap card opens PublicReportDetailScreen (FR-23)
         timelineRepo.onFetchDetail = (id) async => ReportPublicDetail(
           post: post1,
           followups: const [],
@@ -482,7 +476,6 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Jl. Awal Semua'), findsOneWidget);
 
-        // Pilih filter pertama ("Lubang") yang responsnya lambat.
         await tester.tap(
           find.byKey(const ValueKey('timeline-filter-category')),
         );
@@ -491,7 +484,6 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
 
-        // Sebelum filter pertama selesai, ubah filter ke "Retak" yang langsung selesai.
         await tester.tap(
           find.byKey(const ValueKey('timeline-filter-category')),
         );
@@ -502,7 +494,6 @@ void main() {
 
         expect(find.text('Jl. Retak Cepat'), findsOneWidget);
 
-        // Selesaikan respons lama filter "Lubang" -> harus diabaikan.
         slowLubang.complete(
           TimelinePage(items: [postLubangStale], fromCache: false),
         );
@@ -594,7 +585,6 @@ void main() {
         expect(find.text('Masih berlubang besar.'), findsOneWidget);
         expect(find.text('Sedang ditambal aspal.'), findsOneWidget);
 
-        // Only own editable draft gets an Edit button (FR-27)
         expect(
           find.byKey(const ValueKey('edit-followup-fu-own-draft')),
           findsOneWidget,
@@ -604,7 +594,6 @@ void main() {
           findsNothing,
         );
 
-        // Add followup CTA opens FollowupFormScreen (FR-25)
         await tester.tap(find.text('Tambah Tindak Lanjut'));
         await tester.pumpAndSettle();
         expect(find.byType(FollowupFormScreen), findsOneWidget);
@@ -689,7 +678,6 @@ void main() {
       (tester) async {
         final followupRepo = _FakeFollowupRepository();
 
-        // 1) Incomplete draft save allowed offline (FR-25)
         await tester.pumpWidget(
           _wrapApp(
             FollowupFormScreen(
@@ -715,7 +703,6 @@ void main() {
           equals('Draft sementara tanpa kondisi'),
         );
 
-        // 2) Submit requires RoadCondition + supports photo + quota error keeps draft safe
         await tester.pumpWidget(
           _wrapApp(
             FollowupFormScreen(
@@ -733,7 +720,6 @@ void main() {
         expect(find.byType(ErrorBanner), findsOneWidget);
         expect(followupRepo.submitted, isEmpty);
 
-        // Select RoadCondition + attach photo from gallery
         await tester.ensureVisible(find.text('Sudah Diperbaiki'));
         await tester.tap(find.text('Sudah Diperbaiki'));
         await tester.pumpAndSettle();
@@ -741,7 +727,6 @@ void main() {
         await tester.tap(find.text('Galeri'));
         await tester.pumpAndSettle();
 
-        // Simulate quota exceeded on first submit -> ErrorBanner shown, user stays on form
         followupRepo.nextError = StateError(
           'Kuota penyimpanan lokal penuh (maks 100 item / 500 MB).',
         );
@@ -754,7 +739,6 @@ void main() {
           findsOneWidget,
         );
 
-        // Retry submit succeeds
         await tester.ensureVisible(find.text('Kirim Tindak Lanjut'));
         await tester.tap(find.text('Kirim Tindak Lanjut'));
         await tester.pumpAndSettle();
@@ -796,7 +780,6 @@ void main() {
           ),
         );
 
-        // Tap Hapus -> Cancel keeps item
         await tester.ensureVisible(find.text('Hapus Tindak Lanjut'));
         await tester.tap(find.text('Hapus Tindak Lanjut'));
         await tester.pumpAndSettle();
@@ -804,14 +787,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(followupRepo.deletedIds, isEmpty);
 
-        // Tap Hapus -> Confirm deletes item
         await tester.tap(find.text('Hapus Tindak Lanjut'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Hapus'));
         await tester.pumpAndSettle();
         expect(followupRepo.deletedIds, equals(['fu-edit-1']));
 
-        // Locked followup cannot be edited or deleted (FR-27)
         final locked = Followup(
           followupId: 'fu-locked',
           serverReportId: 'srv-1',
@@ -879,10 +860,8 @@ void main() {
           ),
         );
 
-        // PopScope aktif melindungi form saat menyimpan.
         expect(find.byType(PopScope), findsOneWidget);
 
-        // Mulai pilih foto #1 -> tombol simpan & kirim harus nonaktif selama picking.
         await tester.ensureVisible(find.text('Galeri'));
         await tester.tap(find.text('Galeri'));
         await tester.pump();
@@ -906,7 +885,6 @@ void main() {
         expect(submitDuringPick.onPressed, isNull);
         expect(draftDuringPick.onPressed, isNull);
 
-        // Selesaikan pilih foto #1, lalu ganti dengan foto #2 -> foto #1 harus dibersihkan.
         firstPick.complete(Uint8List.fromList([1, 2, 3, 4]));
         await tester.pumpAndSettle();
 
@@ -916,7 +894,6 @@ void main() {
 
         expect(discarded, equals(['/tmp/followup-photo-1.jpg']));
 
-        // Simpan draft -> thumbnailPath lama harus dibersihkan menjadi null dan foto #2 tidak dibuang.
         await tester.ensureVisible(find.text('Simpan Draft'));
         await tester.tap(find.text('Simpan Draft'));
         await tester.pumpAndSettle();
@@ -928,7 +905,6 @@ void main() {
           '/tmp/followup-photo-2.jpg',
         );
 
-        // Buka form baru, pilih foto #3 lalu keluar tanpa menyimpan -> foto #3 harus dibuang saat dispose.
         await tester.pumpWidget(
           _wrapApp(
             FollowupFormScreen(
@@ -1017,26 +993,22 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Shows merged items + unsent queue count (FR-17, FR-20)
         expect(find.text('Lubang · Parah'), findsOneWidget);
         expect(find.text('Tindak Lanjut · Masih Rusak'), findsOneWidget);
         expect(find.text('Server timeout setelah 3 percobaan'), findsOneWidget);
         expect(find.textContaining('2 belum terkirim'), findsOneWidget);
 
-        // Live queue stream update
         sync.emitState(
           const QueueState(pendingCount: 1, sendingCount: 1, failedCount: 1),
         );
         await tester.pumpAndSettle();
         expect(find.textContaining('3 belum terkirim'), findsOneWidget);
 
-        // "Kirim Semua" triggers sync.trigger WITHOUT retrying failed items automatically
         await tester.tap(find.text('Kirim Semua'));
         await tester.pumpAndSettle();
         expect(sync.triggeredUsers, equals(['user-a']));
         expect(sync.retriedItems, isEmpty);
 
-        // Failed item batch retry requires checkbox + confirmation (Keputusan Teknis line 69)
         await tester.tap(find.byKey(const ValueKey('select-failed-fu-fail-1')));
         await tester.pumpAndSettle();
         expect(find.text('Kirim Ulang Terpilih (1)'), findsOneWidget);
@@ -1053,18 +1025,15 @@ void main() {
         await tester.pumpAndSettle();
         expect(sync.retriedItems, equals([(SyncKind.followup, 'fu-fail-1')]));
 
-        // Single-item manual retry button on failed item (FR-15)
         await tester.tap(find.byKey(const ValueKey('retry-failed-fu-fail-1')));
         await tester.pumpAndSettle();
         expect(sync.retriedItems, hasLength(2));
 
-        // Filter by kind: Laporan only
         await tester.tap(find.byKey(const ValueKey('history-kind-report')));
         await tester.pumpAndSettle();
         expect(find.text('Lubang · Parah'), findsOneWidget);
         expect(find.text('Tindak Lanjut · Masih Rusak'), findsNothing);
 
-        // Reset kind to Semua, filter by status Terkirim (FR-18)
         await tester.tap(find.byKey(const ValueKey('history-kind-all')));
         await tester.pumpAndSettle();
         final sentChip = find.byKey(const ValueKey('history-status-TERKIRIM'));
@@ -1074,7 +1043,6 @@ void main() {
         expect(find.text('Tindak Lanjut · Sudah Diperbaiki'), findsOneWidget);
         expect(find.text('Lubang · Parah'), findsNothing);
 
-        // Pull-to-refresh offline error keeps local items intact and shows notice
         reportHistory.nextRestoreError = const ApiFailure(
           code: 'NO_NETWORK',
           message: 'Tidak ada koneksi internet.',
@@ -1143,21 +1111,18 @@ void main() {
 
         expect(find.text('2 belum terkirim'), findsOneWidget);
 
-        // Emit QueueState(0,0,0) -> DRAFT lokal harus tetap terhitung!
         sync.emitState(
           const QueueState(pendingCount: 0, sendingCount: 0, failedCount: 0),
         );
         await tester.pumpAndSettle();
         expect(find.text('1 belum terkirim'), findsOneWidget);
 
-        // Emit QueueState(0,0,1) -> 1 draft + 1 gagal = 2 belum terkirim.
         sync.emitState(
           const QueueState(pendingCount: 0, sendingCount: 0, failedCount: 1),
         );
         await tester.pumpAndSettle();
         expect(find.text('2 belum terkirim'), findsOneWidget);
 
-        // Hapus item GAGAL_TERKIRIM lalu reload layar (tab diaktifkan ulang) -> counter turun ke 1!
         reportHistory.items.removeWhere((i) => i.clientUuid == 'rep-fail-1');
         accountPort.unsentByUser['user-a'] = 1;
 
@@ -1178,7 +1143,6 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('1 belum terkirim'), findsOneWidget);
 
-        // Transisi sendingCount 0 -> 1 harus memuat ulang daftar sehingga status MENGIRIM tampil.
         reportHistory.items.add(
           HistoryItem(
             kind: SyncKind.report,

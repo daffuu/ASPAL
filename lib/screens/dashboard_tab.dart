@@ -7,7 +7,6 @@ import '../theme/app_theme.dart';
 import '../widgets/report_card.dart';
 import '../widgets/state_views.dart';
 
-// (1) status tampilan
 enum ViewStatus { loading, success, error }
 
 class DashboardTab extends StatefulWidget {
@@ -18,28 +17,26 @@ class DashboardTab extends StatefulWidget {
 }
 
 class _DashboardTabState extends State<DashboardTab> {
-  // (2) variabel state
   final _repository = ReportRepository();
   ViewStatus _status = ViewStatus.loading;
   List<Report> _reports = [];
   String _errorMessage = '';
-  final bool _simulateError = false; // ubah ke true untuk menguji error state
+  final bool _simulateError = false;
 
-  // (3) ambil data saat layar pertama kali dibuka
   @override
   void initState() {
     super.initState();
     _loadReports();
   }
 
-  // (4) mengambil data + menangani error
   Future<void> _loadReports() async {
     if (_status != ViewStatus.loading) {
       setState(() => _status = ViewStatus.loading);
     }
     try {
-      final reports =
-          await _repository.fetchReports(simulateError: _simulateError);
+      final reports = await _repository.fetchReports(
+        simulateError: _simulateError,
+      );
       if (!mounted) return;
       setState(() {
         _reports = reports;
@@ -54,18 +51,18 @@ class _DashboardTabState extends State<DashboardTab> {
     }
   }
 
-  // (5) isi layar tergantung status
   @override
   Widget build(BuildContext context) {
     return _buildContent();
   }
 
-  // (6) memilih tampilan: loading / error / empty / daftar data
   Widget _buildContent() {
     return switch (_status) {
       ViewStatus.loading => const LoadingView(),
-      ViewStatus.error =>
-        ErrorView(message: _errorMessage, onRetry: _loadReports),
+      ViewStatus.error => ErrorView(
+        message: _errorMessage,
+        onRetry: _loadReports,
+      ),
       ViewStatus.success => _buildList(),
     };
   }
@@ -96,12 +93,9 @@ class _DashboardTabState extends State<DashboardTab> {
               time: r.time,
               imageUrl: r.imageUrl,
               status: r.status,
-              // (7) kirim laporan yang dipilih ke layar Detail
-              onTap: () => Navigator.pushNamed(
-                context,
-                AppRoutes.detail,
-                arguments: r,
-              ),
+
+              onTap: () =>
+                  Navigator.pushNamed(context, AppRoutes.detail, arguments: r),
             ),
             const SizedBox(height: 16),
           ],
@@ -126,11 +120,23 @@ class _MetricsCard extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          const _Metric(value: '3', label: 'Menunggu\nSinyal', color: AppColors.warning),
+          const _Metric(
+            value: '3',
+            label: 'Menunggu\nSinyal',
+            color: AppColors.warning,
+          ),
           Container(width: 1, height: 40, color: AppColors.border),
-          const _Metric(value: '12', label: 'Terkirim', color: AppColors.success),
+          const _Metric(
+            value: '12',
+            label: 'Terkirim',
+            color: AppColors.success,
+          ),
           Container(width: 1, height: 40, color: AppColors.border),
-          const _Metric(value: '1', label: 'Gagal\nKirim', color: AppColors.danger),
+          const _Metric(
+            value: '1',
+            label: 'Gagal\nKirim',
+            color: AppColors.danger,
+          ),
         ],
       ),
     );
@@ -138,7 +144,11 @@ class _MetricsCard extends StatelessWidget {
 }
 
 class _Metric extends StatelessWidget {
-  const _Metric({required this.value, required this.label, required this.color});
+  const _Metric({
+    required this.value,
+    required this.label,
+    required this.color,
+  });
 
   final String value;
   final String label;
@@ -150,7 +160,11 @@ class _Metric extends StatelessWidget {
       children: [
         Text(
           value,
-          style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, color: color),
+          style: TextStyle(
+            fontSize: 30,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
         ),
         const SizedBox(height: 4),
         Text(

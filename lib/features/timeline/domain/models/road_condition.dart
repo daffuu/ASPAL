@@ -15,7 +15,6 @@ enum RoadCondition {
     throw FormatException('Kondisi jalan tidak valid: $value');
   }
 
-  // PRD: laporan tanpa tindak lanjut berstatus awal MASIH_RUSAK.
   static RoadCondition fromDatabaseOrDefault(String? value) =>
       value == null ? RoadCondition.masihRusak : fromDatabase(value);
 }

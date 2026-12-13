@@ -1,6 +1,5 @@
 import 'followup.dart';
 
-/// Batas maksimal ukuran foto per KEPUTUSAN_TEKNIS_ASPAL.md (2.000.000 byte).
 const int kMaxFollowupPhotoBytes = 2000000;
 
 void validateFollowupDraft(String serverReportId, FollowupContent content) {

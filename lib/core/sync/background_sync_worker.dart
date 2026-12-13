@@ -12,14 +12,11 @@ void callbackDispatcher() {
     WidgetsFlutterBinding.ensureInitialized();
     try {
       await AppModules.runBackgroundWork();
-    } catch (_) {
-      // Best-effort WorkManager: hindari crash isolate saat offline/sesi habis.
-    }
+    } catch (_) {}
     return true;
   });
 }
 
-/// Pembungkus pendaftaran WorkManager untuk sinkronisasi latar belakang (FR-12, FR-28).
 class BackgroundSyncWorker {
   BackgroundSyncWorker({Workmanager? workmanager})
     : _workmanager = workmanager ?? Workmanager();

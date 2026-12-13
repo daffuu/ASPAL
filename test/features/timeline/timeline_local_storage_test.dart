@@ -202,7 +202,6 @@ void main() {
       expect(updatedA.roadCondition, RoadCondition.sudahDiperbaiki);
       expect(updatedA.followupCount, 2);
 
-      // Account B's copy of srv-1 must remain untouched.
       final postB = (await feed.getPostByServerId('B', 'srv-1'))!;
       expect(postB.category, 'Amblas');
       expect(postB.roadCondition, RoadCondition.masihRusak);
@@ -224,7 +223,6 @@ void main() {
       final fuCachedThumb = await _writeBytes(tempDir, 'fu_cached.jpg', 100);
       final ownPhoto = await _writeBytes(tempDir, 'own_draft.jpg', 150);
 
-      // Own draft attached to srv-old must NEVER be evicted by cache eviction.
       await followups.insert(
         _followup(
           'own-fu-1',
@@ -259,7 +257,6 @@ void main() {
         ),
       ]);
 
-      // Inserting srv-new triggers count cap (maxPosts=2) -> evicts srv-old + pub-fu-old.
       await feed.upsertPosts('A', [
         _post(
           'srv-new',
@@ -277,12 +274,10 @@ void main() {
       expect(await thumbMid.exists(), isTrue);
       expect(await thumbNew.exists(), isTrue);
 
-      // Own draft & its local photo survive eviction untouched.
       final ownDraft = await followups.getById('A', 'own-fu-1');
       expect(ownDraft, isNotNull);
       expect(await ownPhoto.exists(), isTrue);
 
-      // Adding a large cached image (200 bytes) pushes total > 250 bytes -> evicts srv-mid.
       final thumbHuge = await _writeBytes(tempDir, 'thumb_huge.jpg', 200);
       await feed.upsertPosts('A', [
         _post(
@@ -374,7 +369,7 @@ void main() {
             ),
             editable,
           );
-          // Account B cannot read, edit, or delete A's followup.
+
           expect(await ds.getById('B', id), isNull);
           expect(
             await ds.update(
@@ -388,11 +383,9 @@ void main() {
           expect(await ds.delete('A', id), editable);
         }
 
-        // Remaining locked rows for A: MENUNGGU_SINYAL, MENGIRIM, TERKIRIM.
         expect(await ds.countUnsent('A'), 2);
         expect(await ds.countPending('A'), 1);
 
-        // Verify delete trigger cleans only followup attempts, never report attempts.
         final extra = _followup('fu-trigger', userId: 'A');
         await ds.insert(extra);
         await db.insert('sync_attempts', {
@@ -447,7 +440,6 @@ void main() {
         expect(claimed?.followupId, 'fu-q1');
         expect(claimed?.syncStatus, SyncStatus.mengirim);
 
-        // Second claim must return null (atomic claim lock).
         expect(
           await ds.claimDue(
             'A',
@@ -459,7 +451,6 @@ void main() {
           isNull,
         );
 
-        // Stale sessionGeneration / leaseId callback is rejected safely.
         expect(
           await ds.markSent(
             userId: 'A',
@@ -475,7 +466,6 @@ void main() {
         );
         expect(await origPhoto.exists(), isTrue);
 
-        // Release claim (offline/session pause) does not increment retryCount.
         expect(
           await ds.releaseClaim(
             userId: 'A',
@@ -490,7 +480,6 @@ void main() {
         expect(released.syncStatus, SyncStatus.menungguSinyal);
         expect(released.retryCount, 0);
 
-        // Claim again, fail temporarily -> retry scheduled 30s later.
         await ds.claimDue(
           'A',
           now: now.add(const Duration(seconds: 10)),
@@ -514,7 +503,7 @@ void main() {
           ),
           isTrue,
         );
-        // Not due yet at +20s.
+
         expect(
           await ds.claimDue(
             'A',
@@ -525,7 +514,7 @@ void main() {
           ),
           isNull,
         );
-        // Due at +40s, then simulate crash -> recoverExpiredClaims restores MENGIRIM.
+
         final reclaimed = await ds.claimDue(
           'A',
           now: nextRetry,
@@ -542,7 +531,6 @@ void main() {
           1,
         );
 
-        // Final claim -> markSent persists receipt, logs attempt, deletes orig photo, keeps thumbnail.
         await ds.claimDue(
           'A',
           now: nextRetry.add(const Duration(seconds: 35)),
@@ -580,7 +568,6 @@ void main() {
         );
         expect(attempts.length, 2);
 
-        // Restore after reinstall inserts new TERKIRIM without overwriting local DRAFT.
         await ds.insert(_followup('fu-draft-local', userId: 'A', note: 'Keep'));
         await ds.upsertRestoredSent('A', [
           _followup(
@@ -603,7 +590,6 @@ void main() {
           SyncStatus.terkirim,
         );
 
-        // Permanent failure -> GAGAL_TERKIRIM -> manual requeue keeps UUID and resets retry.
         await ds.insert(
           _followup(
             'fu-fail-1',

@@ -203,7 +203,7 @@ def test_b5d_read_timeline_pagination_25_reports_filters_detail_and_public_media
 
     seeded_ids = []
     for i in range(25):
-        # Sengaja buat beberapa timestamp sama untuk menguji stabilitas cursor (created_at, id).
+
         ts = base + timedelta(minutes=i // 2)
         rid = _seed_report(
             engine,
@@ -217,7 +217,7 @@ def test_b5d_read_timeline_pagination_25_reports_filters_detail_and_public_media
         )
         seeded_ids.append(rid)
 
-    # Pagination 10 per halaman sampai habis (10 + 10 + 5 = 25 unik).
+
     collected = []
     cursor = None
     pages = 0
@@ -240,7 +240,7 @@ def test_b5d_read_timeline_pagination_25_reports_filters_detail_and_public_media
     assert set(collected) == set(seeded_ids)
     assert collected[0] == "srv-24"
 
-    # Filter kategori + severity + road_condition.
+
     filtered = client.get(
         "/api/v1/reports",
         params={
@@ -259,12 +259,12 @@ def test_b5d_read_timeline_pagination_25_reports_filters_detail_and_public_media
     )
     assert len(filtered.json()["items"]) > 0
 
-    # Invalid cursor dan invalid filter road_condition -> 422.
+
     assert client.get("/api/v1/reports", params={"cursor": "does-not-exist"}).status_code == 422
     assert client.get("/api/v1/reports", params={"road_condition": "BAD"}).status_code == 422
     assert client.get("/api/v1/reports", params={"limit": 50}).status_code == 422
 
-    # Detail laporan publik + media publik dapat diakses pengguna lain yang terautentikasi.
+
     detail = client.get("/api/v1/reports/srv-24", headers={"x-test-user": user_b})
     assert detail.status_code == 200
     djson = detail.json()
@@ -284,7 +284,7 @@ def test_b5d_write_followup_upload_idempotency_conflict_media_and_road_condition
     user_a, user_b = env["user_a"], env["user_b"]
     report_id = _seed_report(engine, user_a, server_report_id="srv-rpt-fu")
 
-    # 1. Upload tanpa foto (opsional) -> 201 & hitung ulang road_condition induk.
+
     fu1_uuid = str(uuid4())
     payload1 = {
         "followup_id": fu1_uuid,
@@ -303,7 +303,7 @@ def test_b5d_write_followup_upload_idempotency_conflict_media_and_road_condition
     assert r1["road_condition"] == "SEDANG_DIPERBAIKI"
     assert r1["photo_remote_url"] is None
 
-    # Idempotent retry payload identik -> receipt sama persis, tidak duplikat di DB.
+
     retry1 = client.post(
         f"/api/v1/reports/{report_id}/followups",
         data={"data": json.dumps(payload1)},
@@ -312,7 +312,7 @@ def test_b5d_write_followup_upload_idempotency_conflict_media_and_road_condition
     assert retry1.status_code == 201
     assert retry1.json()["server_followup_id"] == r1["server_followup_id"]
 
-    # Konflik payload dengan UUID sama -> 409.
+
     conflict_payload = {**payload1, "road_condition": "SUDAH_DIPERBAIKI"}
     conflict = client.post(
         f"/api/v1/reports/{report_id}/followups",
@@ -322,7 +322,7 @@ def test_b5d_write_followup_upload_idempotency_conflict_media_and_road_condition
     assert conflict.status_code == 409
     assert conflict.json()["code"] == "PAYLOAD_CONFLICT"
 
-    # 2. Upload kedua dengan foto PNG -> 201, thumbnail <=320px, road_condition induk jadi SUDAH_DIPERBAIKI.
+
     fu2_uuid = str(uuid4())
     png = _make_png(640, 480)
     payload2 = {
@@ -341,18 +341,18 @@ def test_b5d_write_followup_upload_idempotency_conflict_media_and_road_condition
     assert r2["photo_remote_url"].startswith("/api/v1/timeline/media/")
     assert r2["thumbnail_url"].startswith("/api/v1/timeline/media/")
 
-    # Verifikasi dimensi thumbnail <= 320 px.
+
     thumb_bytes = client.get(r2["thumbnail_url"], headers={"x-test-user": user_a}).content
     with Image.open(io.BytesIO(thumb_bytes)) as img:
         assert max(img.size) <= 320
 
-    # Kondisi jalan laporan induk diperbarui otomatis di server.
+
     detail = client.get(f"/api/v1/reports/{report_id}", headers={"x-test-user": user_a}).json()
     assert detail["road_condition"] == "SUDAH_DIPERBAIKI"
     assert detail["followup_count"] == 2
     assert [f["followup_id"] for f in detail["followups"]] == [fu1_uuid, fu2_uuid]
 
-    # GET /reports/{id}/followups kronologis.
+
     fu_list = client.get(
         f"/api/v1/reports/{report_id}/followups",
         headers={"x-test-user": user_a},
@@ -360,7 +360,7 @@ def test_b5d_write_followup_upload_idempotency_conflict_media_and_road_condition
     assert fu_list.status_code == 200
     assert [f["followup_id"] for f in fu_list.json()["items"]] == [fu1_uuid, fu2_uuid]
 
-    # Validasi error: missing road_condition (422), spoofed user_id (422), oversized photo (413), bad image (415), missing report (404).
+
     assert (
         client.post(
             f"/api/v1/reports/{report_id}/followups",
@@ -424,14 +424,14 @@ def test_b5d_write_followup_upload_idempotency_conflict_media_and_road_condition
         == 404
     )
 
-    # Ownership 403 saat Akun A mencoba menghapus followup milik Akun B.
+
     del_forbidden = client.delete(
         f"/api/v1/reports/{report_id}/followups/{r2['server_followup_id']}",
         headers={"x-test-user": user_a},
     )
     assert del_forbidden.status_code == 403
 
-    # Akun B menghapus followup miliknya -> road_condition induk kembali ke SEDANG_DIPERBAIKI.
+
     del_ok = client.delete(
         f"/api/v1/reports/{report_id}/followups/{r2['server_followup_id']}",
         headers={"x-test-user": user_b},
@@ -440,7 +440,7 @@ def test_b5d_write_followup_upload_idempotency_conflict_media_and_road_condition
     after_del = client.get(f"/api/v1/reports/{report_id}", headers={"x-test-user": user_a}).json()
     assert after_del["road_condition"] == "SEDANG_DIPERBAIKI"
 
-    # Cleanup media yatim > 24 jam.
+
     orphan = env["tmp_path"] / "orphan-file"
     orphan.write_bytes(b"stale")
     old_ts = (datetime.now(UTC) - timedelta(hours=25)).timestamp()
@@ -468,7 +468,7 @@ def test_b5d_write_combined_history_and_delta_followup_updates_two_accounts(env)
         created_at=datetime(2026, 12, 11, 8, 30, tzinfo=UTC),
     )
 
-    # Akun A membuat followup pada laporannya sendiri -> TIDAK boleh bikin event notifikasi untuk A.
+
     self_fu = client.post(
         f"/api/v1/reports/{r_a1}/followups",
         data={
@@ -480,7 +480,7 @@ def test_b5d_write_combined_history_and_delta_followup_updates_two_accounts(env)
     )
     assert self_fu.status_code == 201
 
-    # Akun B membuat 2 followup pada laporan Akun A -> harus bikin 2 event untuk Akun A.
+
     for cond in ["SEDANG_DIPERBAIKI", "SUDAH_DIPERBAIKI"]:
         res = client.post(
             f"/api/v1/reports/{r_a1}/followups",
@@ -493,7 +493,7 @@ def test_b5d_write_combined_history_and_delta_followup_updates_two_accounts(env)
         )
         assert res.status_code == 201
 
-    # /me/history gabungan untuk Akun A hanya memuat laporan A (srv-a1) + followup A (1), bukan milik B.
+
     hist_a = client.get("/api/v1/me/history", headers={"x-test-user": user_a})
     assert hist_a.status_code == 200
     items_a = hist_a.json()["items"]
@@ -501,7 +501,7 @@ def test_b5d_write_combined_history_and_delta_followup_updates_two_accounts(env)
     assert len(items_a) == 2
     assert all(i["user_id"] == user_a for i in items_a)
 
-    # /me/history Akun B memuat laporan B (srv-b1) + 2 followup B -> total 3, uji pagination limit=2.
+
     page1_b = client.get(
         "/api/v1/me/history", params={"limit": 2}, headers={"x-test-user": user_b}
     ).json()
@@ -515,7 +515,7 @@ def test_b5d_write_combined_history_and_delta_followup_updates_two_accounts(env)
     assert len(page2_b["items"]) == 1
     assert page2_b["next_cursor"] is None
 
-    # /me/followup-updates untuk Akun A: hanya 2 event dari Akun B (bukan self_fu milik A).
+
     upd1 = client.get(
         "/api/v1/me/followup-updates", headers={"x-test-user": user_a}
     ).json()
@@ -524,7 +524,7 @@ def test_b5d_write_combined_history_and_delta_followup_updates_two_accounts(env)
     cursor1 = upd1["next_cursor"]
     assert cursor1 is not None
 
-    # Akun B menambah 1 followup lagi -> delta cursor1 hanya mengembalikan 1 event baru.
+
     client.post(
         f"/api/v1/reports/{r_a1}/followups",
         data={
@@ -542,7 +542,7 @@ def test_b5d_write_combined_history_and_delta_followup_updates_two_accounts(env)
     assert len(upd2["items"]) == 1
     assert upd2["items"][0]["road_condition"] == "MASIH_RUSAK"
 
-    # Akun B tidak melihat event laporan milik Akun A.
+
     upd_b = client.get(
         "/api/v1/me/followup-updates", headers={"x-test-user": user_b}
     ).json()
@@ -559,7 +559,7 @@ def test_b5d_write_media_rollback_same_uuid_different_users_and_followup_paginat
     user_a, user_b = env["user_a"], env["user_b"]
     report_id = _seed_report(engine, user_a, server_report_id="srv-edge")
 
-    # 1. UUID sama dipakai dua akun berbeda -> keduanya sukses (unique key per user_id+UUID).
+
     shared_uuid = str(uuid4())
     png1 = _make_png(32, 32, (10, 20, 30))
     png2 = _make_png(32, 32, (90, 80, 70))
@@ -576,7 +576,7 @@ def test_b5d_write_media_rollback_same_uuid_different_users_and_followup_paginat
         )
         assert res.status_code == 201
 
-    # Retry Akun B dengan foto berbeda untuk UUID sama -> 409 conflict.
+
     diff_photo = client.post(
         f"/api/v1/reports/{report_id}/followups",
         data={
@@ -589,7 +589,7 @@ def test_b5d_write_media_rollback_same_uuid_different_users_and_followup_paginat
     )
     assert diff_photo.status_code == 409
 
-    # 2. Pagination kronologis pada GET /reports/{id}/followups (limit=1).
+
     p1 = client.get(
         f"/api/v1/reports/{report_id}/followups",
         params={"limit": 1},
@@ -606,7 +606,7 @@ def test_b5d_write_media_rollback_same_uuid_different_users_and_followup_paginat
     assert p2["next_cursor"] is None
     assert p1["items"][0]["server_followup_id"] != p2["items"][0]["server_followup_id"]
 
-    # 3. Kegagalan tulis media thumbnail -> DB rollback dan file pertama dibersihkan.
+
     files_before = set(env["tmp_path"].iterdir())
     media.fail_on_second_put = True
     media._puts = 0
@@ -639,7 +639,7 @@ def test_b5d_road_condition_follows_server_reception_time_not_client_clock(env):
     user_a, user_b = env["user_a"], env["user_b"]
     report_id = _seed_report(engine, user_a, server_report_id="srv-rpt-sync-order")
 
-    # Followup 1 dikirim duluan dengan jam klien jauh di masa depan (clock skew).
+
     r1 = client.post(
         f"/api/v1/reports/{report_id}/followups",
         data={
@@ -655,7 +655,7 @@ def test_b5d_road_condition_follows_server_reception_time_not_client_clock(env):
     )
     assert r1.status_code == 201
 
-    # Followup 2 dibuat offline dengan created_at lebih lama, tapi diterima server belakangan.
+
     r2 = client.post(
         f"/api/v1/reports/{report_id}/followups",
         data={
@@ -676,7 +676,7 @@ def test_b5d_road_condition_follows_server_reception_time_not_client_clock(env):
 
 
 def test_followup_persists_when_outbox_enqueue_fails_or_db_flushes_error(env, monkeypatch, caplog):
-    # P2-03: Outbox enqueue failure must never roll back followup, event, or uploaded media.
+
     client = env["client"]
     engine = env["engine"]
     user_a, user_b = env["user_a"], env["user_b"]
@@ -685,7 +685,7 @@ def test_followup_persists_when_outbox_enqueue_fails_or_db_flushes_error(env, mo
 
     timeline_router_mod = importlib.import_module("app.timeline.router")
 
-    # Case 1: Python exception inside enqueue_followup_notifications.
+
     def boom_enqueue(*_args, **_kwargs):
         raise RuntimeError("secret-token-should-not-appear-in-logs")
 
@@ -725,9 +725,9 @@ def test_followup_persists_when_outbox_enqueue_fails_or_db_flushes_error(env, mo
         assert len(media_rows) == 2
         assert db.get(ReportTable, report_id).road_condition == "SEDANG_DIPERBAIKI"
 
-    # Case 2: Real DB IntegrityError triggered during flush inside begin_nested().
+
     def db_error_enqueue(db, **kwargs):
-        # Violates NOT NULL constraint on firebase_installation_id during inner flush.
+
         db.add(
             NotificationOutboxTable(
                 outbox_id=str(uuid4()),
@@ -777,13 +777,13 @@ def test_followup_persists_when_outbox_enqueue_fails_or_db_flushes_error(env, mo
 
 
 def test_followup_rejects_unbounded_note_and_invalid_created_at_year(env):
-    # P2-04: Bound followup note length and created_at year to prevent DB DataError 500.
+
     client = env["client"]
     engine = env["engine"]
     user_a, user_b = env["user_a"], env["user_b"]
     report_id = _seed_report(engine, user_a, server_report_id="srv-p204")
 
-    # Note > 10000 chars -> 422.
+
     over_note = client.post(
         f"/api/v1/reports/{report_id}/followups",
         data={
@@ -800,7 +800,7 @@ def test_followup_rejects_unbounded_note_and_invalid_created_at_year(env):
     assert over_note.status_code == 422
     assert over_note.json()["code"] == "INVALID_FOLLOWUP"
 
-    # Invalid created_at years (<1970 or UTC overflow) -> 422.
+
     for bad_ts in (
         "1969-12-31T23:59:59Z",
         "0001-01-01T00:00:00Z",
@@ -823,7 +823,7 @@ def test_followup_rejects_unbounded_note_and_invalid_created_at_year(env):
         assert resp.status_code == 422, bad_ts
         assert resp.json()["code"] == "INVALID_FOLLOWUP"
 
-    # Boundary valid values (note == 10000 chars, created_at year == 1970) -> 201.
+
     ok_resp = client.post(
         f"/api/v1/reports/{report_id}/followups",
         data={
@@ -842,7 +842,7 @@ def test_followup_rejects_unbounded_note_and_invalid_created_at_year(env):
 
 
 def test_delete_followup_locks_parent_first_and_handles_stale_data_error_as_404(env, monkeypatch):
-    # P2-07: Consistent lock order (parent -> followup) and StaleDataError -> 404.
+
     client = env["client"]
     engine = env["engine"]
     user_a, user_b = env["user_a"], env["user_b"]
@@ -862,7 +862,7 @@ def test_delete_followup_locks_parent_first_and_handles_stale_data_error_as_404(
     fu_id = created.json()["server_followup_id"]
     files_before = set(env["tmp_path"].iterdir())
 
-    # Spy on Session.get to verify lock ordering and simulate StaleDataError on flush.
+
     get_calls: list[tuple[type, object, object]] = []
     real_get = Session.get
     real_flush = Session.flush
@@ -889,10 +889,10 @@ def test_delete_followup_locks_parent_first_and_handles_stale_data_error_as_404(
         (ReportTable, report_id, True),
         (FollowupTable, fu_id, True),
     ]
-    # Rolled-back stale delete must not discard media files.
+
     assert set(env["tmp_path"].iterdir()) == files_before
 
-    # Restore normal flush: first delete returns 200, second delete returns 404.
+
     monkeypatch.setattr(Session, "flush", real_flush)
     first_del = client.delete(
         f"/api/v1/reports/{report_id}/followups/{fu_id}",
@@ -910,7 +910,7 @@ def test_delete_followup_locks_parent_first_and_handles_stale_data_error_as_404(
 
 
 def test_me_history_rejects_malformed_cursors(env):
-    # P3-07: Cursor prefix must be valid ISO-8601 datetime and suffix must start with r: or f:.
+
     client = env["client"]
     user_a = env["user_a"]
 

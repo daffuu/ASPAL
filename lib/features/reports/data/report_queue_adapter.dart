@@ -65,7 +65,6 @@ class ReportQueueAdapter implements ManageableQueueAdapter {
     String user,
     DateTime now,
   ) async {
-    // Normalize variable-width ISO fractions written by v1 before comparing.
     final stamp = now.toUtc().toIso8601String();
     final rows = await db.query(
       'reports',

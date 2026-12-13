@@ -1,6 +1,5 @@
 import 'dtos.dart';
 
-/// Respons generik dari ApiClient.
 class ApiResponse {
   const ApiResponse({
     required this.statusCode,
@@ -13,7 +12,6 @@ class ApiResponse {
   final Map<String, String> headers;
 }
 
-/// Port sesi autentikasi (Pemilik implementasi: Zaki).
 abstract interface class SessionPort {
   Future<SessionSnapshot?> currentSession();
 
@@ -26,7 +24,6 @@ abstract interface class SessionPort {
   Future<void> signOut();
 }
 
-/// Port HTTP client tunggal (Pemilik implementasi: Ikhsan).
 abstract interface class ApiClient {
   Future<ApiResponse> request(
     String method,
@@ -46,14 +43,12 @@ abstract interface class ApiClient {
   });
 }
 
-/// Port konektivitas & keterjangkauan server (Pemilik implementasi: Ikhsan).
 abstract interface class ConnectivityPort {
   Future<bool> isServerReachable();
 
   Stream<bool> get reachabilityChanges;
 }
 
-/// Adapter antrean per jenis transaksi (Pemilik: Hasyfi untuk report, Daffa untuk followup).
 abstract interface class QueueAdapter {
   SyncKind get kind;
 
@@ -81,14 +76,12 @@ abstract interface class QueueAdapter {
   Future<int> countPending(String userId);
 }
 
-/// Ekstensi opsional [QueueAdapter] untuk retry item gagal & statistik antrean.
 abstract interface class ManageableQueueAdapter implements QueueAdapter {
   Future<bool> requeueFailed(String userId, String clientUuid);
 
   Future<int> countFailed(String userId);
 }
 
-/// Port orkestrasi Sync Engine tunggal (Pemilik implementasi: Ikhsan).
 abstract interface class SyncPort {
   Future<void> trigger(String userId);
 
@@ -101,7 +94,6 @@ abstract interface class SyncPort {
   Stream<QueueState> get queueStateChanges;
 }
 
-/// Port kuota penyimpanan lokal gabungan (Pemilik implementasi: Hasyfi).
 abstract interface class StorageQuotaPort {
   Future<QuotaUsage> usage(String userId);
 
@@ -112,14 +104,12 @@ abstract interface class StorageQuotaPort {
   Future<void> releaseReservation(String reservationId);
 }
 
-/// Port pembersihan & hitung data lokal per akun (Pemilik: Hasyfi & Daffa, dipakai Zaki).
 abstract interface class AccountDataPort {
   Future<int> countUnsent(String userId);
 
   Future<void> clearAccount(String userId);
 }
 
-/// Port riwayat lokal & restore server (Pemilik: Hasyfi untuk reports, Daffa untuk followups).
 abstract interface class HistoryPort {
   SyncKind get kind;
 
@@ -130,12 +120,10 @@ abstract interface class HistoryPort {
   Future<HistoryItem?> getDetail(String clientUuid);
 }
 
-/// Port notifikasi lokal (Pemilik implementasi: Ikhsan).
 abstract interface class NotificationPort {
   Future<bool> notify(String eventId, Map<String, dynamic> payload);
 }
 
-/// Port pemeriksa pembaruan tindak lanjut (Pemilik implementasi: Daffa).
 abstract interface class UpdateCheckPort {
   Future<int> checkUpdates(String userId);
 }

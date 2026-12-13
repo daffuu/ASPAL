@@ -45,14 +45,12 @@ void main() {
     testWidgets('Tampilan profil aktual dari cache saat offline', (
       tester,
     ) async {
-      // Simulasikan login
       await authRepository.login(
         email: 'zaki@aspal.id',
         password: 'password123',
       );
       await authController.initialize();
 
-      // Putus jaringan
       mockRemote.simulateNetworkError = true;
 
       await tester.pumpWidget(
@@ -62,7 +60,6 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Memverifikasi nama dan email aktual dari cache tampil (bukan Budi Santoso)
       expect(find.textContaining('Zaki Alfurqani'), findsOneWidget);
       expect(find.textContaining('zaki@aspal.id'), findsOneWidget);
       expect(find.textContaining('Budi Santoso'), findsNothing);
@@ -104,7 +101,6 @@ void main() {
       await tester.tap(find.text('Open Edit'));
       await tester.pumpAndSettle();
 
-      // Masukkan nama baru
       await tester.enterText(
         find.byKey(const Key('edit-name-field')),
         'Zaki Alfurqani ST',
@@ -113,7 +109,6 @@ void main() {
       await tester.tap(find.byKey(const Key('save-profile-btn')));
       await tester.pumpAndSettle();
 
-      // Profil di controller dan cache terbarui
       expect(
         authController.currentUser?.displayName,
         equals('Zaki Alfurqani ST'),
@@ -139,14 +134,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Tap submit tanpa mengisi apapun
         await tester.tap(find.byKey(const Key('save-password-btn')));
         await tester.pumpAndSettle();
 
         expect(find.text('Kata Sandi Saat Ini wajib diisi'), findsOneWidget);
         expect(find.text('Password wajib diisi'), findsOneWidget);
 
-        // Isi password baru kurang dari 8 karakter
         await tester.enterText(
           find.byKey(const Key('current-password-field')),
           'password123',
@@ -260,7 +253,6 @@ void main() {
       expect(find.byType(SnackBar), findsOneWidget);
       expect(find.text('Kata sandi berhasil diubah!'), findsOneWidget);
 
-      // Verifikasi login dengan password baru berhasil
       final newLogin = await authRepository.login(
         email: 'zaki@aspal.id',
         password: 'newpass12345',
@@ -277,7 +269,6 @@ void main() {
         );
         await authController.initialize();
 
-        // Viewport pendek mensimulasikan ruang tersisa di atas soft keyboard.
         tester.view.physicalSize = const Size(360, 220);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() {
@@ -326,7 +317,7 @@ void main() {
         final offlineTile = find.text('Mode Offline');
         await tester.ensureVisible(offlineTile);
         await tester.pumpAndSettle();
-        // Ketuk dua kali berturut-turut saat probe konektivitas masih berjalan.
+
         await tester.tap(offlineTile);
         await tester.tap(offlineTile);
         await tester.pump();

@@ -16,7 +16,6 @@ import 'followup_form_screen.dart';
 import 'public_report_detail_screen.dart';
 import 'timeline_widgets.dart';
 
-/// Layar Riwayat Saya gabungan (laporan + tindak lanjut) dan indikator antrean (M4-D: FR-17, FR-18, FR-20).
 class CombinedHistoryScreen extends StatefulWidget {
   const CombinedHistoryScreen({
     super.key,
@@ -299,7 +298,6 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
     }
   }
 
-  /// Keputusan Teknis: item gagal hanya dikirim ulang batch jika dipilih lewat checkbox + konfirmasi.
   Future<void> _confirmAndRetrySelectedFailed() async {
     if (_selectedFailed.isEmpty || _syncing) return;
     final selected = _selectedFailed.values.toList();

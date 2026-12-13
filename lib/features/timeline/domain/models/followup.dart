@@ -1,7 +1,6 @@
 import '../../../reports/domain/models/sync_status.dart';
 import 'road_condition.dart';
 
-/// Editable fields of a followup draft. A null value clears that field on save.
 class FollowupContent {
   const FollowupContent({
     this.roadCondition,
@@ -57,7 +56,6 @@ class Followup {
 
   bool isOwnedBy(String accountUserId) => userId == accountUserId;
 
-  // Cache publik (cachedAt != null) bersifat read-only meski milik akun aktif.
   bool canModifyBy(String accountUserId) =>
       isOwnedBy(accountUserId) &&
       cachedAt == null &&

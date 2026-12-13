@@ -10,7 +10,6 @@ import 'feed_local_data_source.dart';
 import 'followup_local_data_source.dart';
 import 'timeline_mapper.dart';
 
-/// Implementasi kontrak QueueAdapter P0 untuk entitas tindak lanjut (Daffa).
 class FollowupQueueAdapter implements ManageableQueueAdapter {
   FollowupQueueAdapter({
     required this._local,
@@ -111,7 +110,6 @@ class FollowupQueueAdapter implements ManageableQueueAdapter {
           sessionGeneration: sessionGeneration,
         );
       } on FormatException catch (error) {
-        // Jangan biarkan item cacat tersangkut di MENGIRIM atau memblokir item valid berikutnya.
         await _local.markFailed(
           userId: userId,
           followupId: claimed.followupId,
@@ -141,7 +139,6 @@ class FollowupQueueAdapter implements ManageableQueueAdapter {
       return;
     }
 
-    // Pastikan thumbnail lokal tersedia sebelum foto asli dihapus oleh retensi.
     String? generatedThumbPath;
     final photoPath = claim.item.photoPath;
     if (photoPath != null && photoPath.isNotEmpty) {
@@ -157,9 +154,7 @@ class FollowupQueueAdapter implements ManageableQueueAdapter {
           if (await File(photoPath).exists()) {
             generatedThumbPath = await _photos.thumbnail(photoPath);
           }
-        } catch (_) {
-          // Kegagalan buat thumbnail tidak boleh membatalkan penyimpanan receipt.
-        }
+        } catch (_) {}
       }
     }
 

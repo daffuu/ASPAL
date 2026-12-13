@@ -28,7 +28,6 @@ def save_private_media(
     raw_bytes: bytes,
     original_filename: str,
 ) -> tuple[str, int]:
-    """Simpan media ke direktori privat terisolasi per user_id (maks 2 MB)."""
     if not raw_bytes or len(raw_bytes) > MAX_MEDIA_BYTES:
         raise MediaStorageError("Ukuran foto harus antara 1 byte dan 2 MB.")
 

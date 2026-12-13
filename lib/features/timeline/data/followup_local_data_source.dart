@@ -8,7 +8,6 @@ import '../domain/models/followup_validation.dart';
 import 'timeline_file_cleanup.dart';
 import 'timeline_mapper.dart';
 
-/// Provider item kuota gabungan yang kompatibel 1:1 dengan `FollowupQuotaProvider` pada `ReportQuota` (Hasyfi).
 Future<List<({Map<String, Object?> payload, Map<String, int> files})>>
 followupQuotaItems(DatabaseExecutor db, String userId) async {
   final rows = await db.query(
@@ -256,7 +255,7 @@ class FollowupLocalDataSource {
           'updated_at': syncedIso,
           'photo_remote_url': photoRemoteUrl,
           'thumbnail_path': retainedThumb,
-          // Foto asli dihapus pasca-receipt; metadata dan thumbnail dipertahankan.
+
           'photo_local_path': null,
           'photo_size_bytes': null,
           'sync_status': SyncStatus.terkirim.databaseValue,
@@ -277,16 +276,13 @@ class FollowupLocalDataSource {
         result: 'success',
         httpStatus: httpStatus,
       );
-      await tx.insert(
-        'account_state',
-        {'user_id': userId},
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
+      await tx.insert('account_state', {
+        'user_id': userId,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
       await tx.update(
         'account_state',
         {'last_sync_at': syncedIso},
-        where:
-            "user_id = ? AND (last_sync_at IS NULL OR rtrim(last_sync_at, 'Z') < rtrim(?, 'Z'))",
+        where: "user_id = ? AND (last_sync_at IS NULL OR rtrim(last_sync_at, 'Z') < rtrim(?, 'Z'))",
         whereArgs: [userId, syncedIso],
       );
       return true;
@@ -490,7 +486,9 @@ class FollowupLocalDataSource {
       if (photoPath != null &&
           photoPath.isNotEmpty &&
           !await File(photoPath).exists()) {
-        throw const FormatException('Foto lokal tindak lanjut tidak ditemukan.');
+        throw const FormatException(
+          'Foto lokal tindak lanjut tidak ditemukan.',
+        );
       }
       final updated = await tx.update(
         'followups',
@@ -579,7 +577,7 @@ class FollowupLocalDataSource {
           where: 'cache_owner_user_id = ? AND followup_id = ?',
           whereArgs: [userId, item.followupId],
         );
-        // Jangan timpa draft atau antrean lokal yang belum terkirim.
+
         if (existing.isNotEmpty &&
             existing.single['cached_at'] == null &&
             existing.single['sync_status'] !=

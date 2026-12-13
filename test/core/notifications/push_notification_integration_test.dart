@@ -196,7 +196,7 @@ void main() {
         ),
         isTrue,
       );
-      // Same eventId or same serverFollowupId is rejected even across different sources.
+
       expect(
         await dedup.markIfNew(
           userId: TestFixtures.userAId,
@@ -215,7 +215,7 @@ void main() {
         ),
         isFalse,
       );
-      // Isolated per account.
+
       expect(
         await dedup.markIfNew(
           userId: TestFixtures.userBId,
@@ -420,7 +420,10 @@ void main() {
       expect(api.requests, isEmpty);
       fid.value = 'current-project-fid';
       expect(await service.syncCurrentDevice(), isTrue);
-      expect((api.requests.single.$3 as Map)['firebase_installation_id'], fid.value);
+      expect(
+        (api.requests.single.$3 as Map)['firebase_installation_id'],
+        fid.value,
+      );
       final state = (await db.query('device_registration_state')).single;
       expect(state['last_registered_fid'], fid.value);
       expect(state['pending_sync'], 0);
@@ -449,9 +452,8 @@ void main() {
 
       service.start();
       await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(api.requests, isEmpty); // No FID yet.
+      expect(api.requests, isEmpty);
 
-      // FID arrives while offline -> PUT fails and marks pending_sync.
       api.nextError = const ApiFailure(
         code: 'NO_NETWORK',
         message: 'offline',
@@ -461,7 +463,6 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 80));
       expect(api.requests.length, 1);
 
-      // Connectivity returns -> automatically retries PUT /me/devices.
       connectivity.setReachable(true);
       await Future<void>.delayed(const Duration(milliseconds: 80));
       expect(api.requests.length, 2);
@@ -473,7 +474,6 @@ void main() {
         'platform': 'android',
       });
 
-      // FID updates -> sends updated FID.
       fidNotifier.value = 'fid-2';
       await Future<void>.delayed(const Duration(milliseconds: 80));
       expect(api.requests.length, 3);
@@ -482,7 +482,6 @@ void main() {
         'fid-2',
       );
 
-      // Logout offline does not throw even when DELETE fails.
       api.nextError = const ApiFailure(
         code: 'NO_NETWORK',
         message: 'offline',
@@ -492,7 +491,6 @@ void main() {
       expect(api.requests.last.$1, 'DELETE');
       expect(api.requests.last.$2, '/me/devices/device-uuid-1');
 
-      // Account switch to User B -> registers device for User B.
       session.emitSession(TestFixtures.sessionUserB());
       await Future<void>.delayed(const Duration(milliseconds: 30));
       expect(api.requests.last.$1, 'PUT');
@@ -533,7 +531,6 @@ void main() {
       expect(fidRequestCalls, 1);
       expect(api.requests, isEmpty);
 
-      // Foreground reconnect without leaving app -> retries FID request & registers device.
       networkOnline = true;
       connectivity.setReachable(true);
       await Future<void>.delayed(const Duration(milliseconds: 80));
@@ -633,7 +630,6 @@ void main() {
         },
       );
 
-      // 1. Background FCM arrives first -> displays once.
       final shown = await handleBackgroundRemoteMessage(
         message,
         readSession: () async => activeSession,
@@ -647,7 +643,6 @@ void main() {
         'report:83c418a4-a189-4453-8530-0a1453933559|${TestFixtures.userAId}',
       );
 
-      // 2. Subsequent polling refreshes cache but does NOT notify again.
       final polledCount = await checker.checkUpdates(TestFixtures.userAId);
       expect(polledCount, 0);
       expect(gateway.shown, hasLength(1));
@@ -671,7 +666,6 @@ void main() {
         },
       );
 
-      // Logged out offline -> session is null -> suppressed.
       expect(
         await handleBackgroundRemoteMessage(
           msgForA,
@@ -683,7 +677,6 @@ void main() {
       );
       expect(gateway.shown, isEmpty);
 
-      // Account switched to User B -> suppressed.
       final sessionB = AuthSession(
         userId: TestFixtures.userBId,
         displayName: 'User B',
@@ -707,7 +700,6 @@ void main() {
       );
       expect(gateway.shown, isEmpty);
 
-      // Manual Firebase Console notification message -> Android handles display, Dart records dedup only.
       final consoleMsg = RemoteMessage(
         notification: const RemoteNotification(
           title: 'Uji Console',
@@ -922,7 +914,7 @@ void main() {
             networkDelay: Duration.zero,
           ),
         );
-        // Persisted session on disk, but AuthController has NOT initialized yet (cold start).
+
         await tester.runAsync(() async {
           await appDb.database;
           await repo.login(email: 'zaki@aspal.id', password: 'password123');
@@ -1000,7 +992,6 @@ void main() {
           ),
         );
 
-        // Cold-start tap arrives BEFORE Splash finishes auth initialization.
         router.opened(
           const RemoteMessage(
             messageId: 'msg-cold-start',
@@ -1016,10 +1007,9 @@ void main() {
         await tester.pump();
         expect(find.byType(PublicReportDetailScreen), findsNothing);
 
-        // Splash restores session and navigates to Home.
         await tester.runAsync(() => controller.initialize());
         await tester.tap(find.text('FinishSplash'));
-        // Pump frame so NavigatorObserver.didChangeTop post-frame callback triggers flush().
+
         await tester.pump();
         for (
           var i = 0;
@@ -1136,7 +1126,6 @@ void main() {
         await tester.tap(find.text('GoHome'));
         await tester.pumpAndSettle();
 
-        // Tap 1 opens report 1.
         await tester.runAsync(() async {
           router.local('report:$reportUuid1|usr-default-001');
           await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -1153,7 +1142,6 @@ void main() {
           findsOneWidget,
         );
 
-        // Tap 2 arrives while report 1 is STILL open -> must NOT be blocked by _opening!
         await tester.runAsync(() async {
           router.local('report:$reportUuid2|usr-default-001');
           await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -1199,11 +1187,9 @@ void main() {
           'report:$reportUuid|${TestFixtures.userAId}',
         );
 
-        // Cancel all notifications on logout.
         await localNotifications.cancelAll();
         expect(gateway.cancelAllCount, 1);
 
-        // Login as Account B (zaki@aspal.id -> usr-default-001 != TestFixtures.userAId).
         FlutterSecureStorage.setMockInitialValues({});
         final repo = AuthRepositoryImpl(
           localDataSource: AuthLocalDataSourceImpl(
@@ -1263,7 +1249,6 @@ void main() {
         await tester.tap(find.text('GoHome'));
         await tester.pumpAndSettle();
 
-        // Tap Account A's payload while Account B is logged in -> MUST be ignored!
         await tester.runAsync(() async {
           router.local(gateway.shown.single.payload);
           await Future<void>.delayed(const Duration(milliseconds: 100));

@@ -4,8 +4,6 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 
 import '../contracts/contracts.dart';
 
-/// Implementasi [ConnectivityPort] yang memverifikasi keterjangkauan `/health`,
-/// bukan sekadar status Wi-Fi/seluler.
 class ServerConnectivityService implements ConnectivityPort {
   ServerConnectivityService({
     required this._apiClient,

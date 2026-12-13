@@ -149,8 +149,6 @@ Followup followupFromRow(Map<String, Object?> row) => Followup(
   lastErrorMessage: row['last_error_message'] as String?,
 );
 
-/// JSON field `data` untuk upload multipart POST /api/v1/reports/{id}/followups.
-/// Server mengambil user_id dari Bearer token, jadi sengaja tidak dikirim di body.
 Map<String, Object?> followupToUploadJson(Followup followup) {
   validateFollowupSubmission(followup.serverReportId, followup.content);
   return {

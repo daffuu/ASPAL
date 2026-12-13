@@ -2,10 +2,8 @@ import 'dart:typed_data';
 
 import '../domain/models/report_validation.dart';
 
-/// Status hasil pembacaan metadata GPS EXIF dari foto asli.
 enum ExifGpsStatus { found, missing, invalid, unreadable }
 
-/// Hasil ekstraksi koordinat GPS dari metadata EXIF foto.
 class ExifGpsResult {
   const ExifGpsResult._(this.status, {this.latitude, this.longitude});
 
@@ -26,32 +24,24 @@ class ExifGpsResult {
       status == ExifGpsStatus.found && hasValidCoordinates(latitude, longitude);
 }
 
-/// Membaca koordinat GPS dari metadata EXIF foto asli (JPEG APP1, PNG eXIf,
-/// WebP EXIF, atau TIFF mentah) sebelum proses resize atau kompresi.
-///
-/// Selalu aman terhadap metadata hilang, rusak, terpotong, atau tidak valid.
 ExifGpsResult extractExifGps(Uint8List bytes) {
   try {
     if (bytes.length < 4) return const ExifGpsResult.missing();
 
-    // JPEG: SOI (FF D8)
     if (bytes[0] == 0xFF && bytes[1] == 0xD8) {
       return _extractFromJpeg(bytes);
     }
 
-    // PNG: 89 50 4E 47 0D 0A 1A 0A
     if (_matchesSignature(bytes, _pngSignature)) {
       return _extractFromPng(bytes);
     }
 
-    // WebP: RIFF .... WEBP
     if (bytes.length >= 12 &&
         _matchesAscii(bytes, 0, 'RIFF') &&
         _matchesAscii(bytes, 8, 'WEBP')) {
       return _extractFromWebP(bytes);
     }
 
-    // Raw TIFF (II*\0 atau MM\0*)
     if (_looksLikeTiff(bytes, 0, bytes.length)) {
       return _extractFromTiff(bytes, 0, bytes.length);
     }
@@ -73,14 +63,7 @@ const List<int> _pngSignature = [
   0x0A,
 ];
 
-const List<int> _exifHeader = [
-  0x45, // E
-  0x78, // x
-  0x69, // i
-  0x66, // f
-  0x00,
-  0x00,
-];
+const List<int> _exifHeader = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00];
 
 ExifGpsResult _extractFromJpeg(Uint8List bytes) {
   var offset = 2;
@@ -94,9 +77,9 @@ ExifGpsResult _extractFromJpeg(Uint8List bytes) {
     if (offset >= bytes.length) break;
 
     final marker = bytes[offset++];
-    // EOI (D9) atau SOS (DA): data EXIF selalu berada sebelum scan citra.
+
     if (marker == 0xD9 || marker == 0xDA) break;
-    // Marker tanpa panjang segmen (TEM, RST0..RST7, SOI).
+
     if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8)) continue;
 
     if (offset + 2 > bytes.length) {
@@ -107,7 +90,6 @@ ExifGpsResult _extractFromJpeg(Uint8List bytes) {
 
     final segLength = (bytes[offset] << 8) | bytes[offset + 1];
     if (segLength < 2 || offset + segLength > bytes.length) {
-      // Jika APP1 EXIF terpotong, tandai invalid.
       if (marker == 0xE1 &&
           offset + 2 + _exifHeader.length <= bytes.length &&
           _matchesAt(bytes, offset + 2, _exifHeader)) {
@@ -278,7 +260,7 @@ ExifGpsResult _extractFromTiff(Uint8List bytes, int start, int length) {
     final count = view.getUint32(entry + 4, endian);
 
     switch (tag) {
-      case 0x0001: // GPSLatitudeRef
+      case 0x0001:
         sawGpsCoordTag = true;
         latRef = _readAsciiTag(
           bytes,
@@ -293,11 +275,11 @@ ExifGpsResult _extractFromTiff(Uint8List bytes, int start, int length) {
         if (latRef != null) {
           sawNonEmptyAscii = true;
         }
-      case 0x0002: // GPSLatitude
+      case 0x0002:
         sawGpsCoordTag = true;
         latAbs = _readDmsTag(view, length, entry, type, count, endian);
         if (latAbs == null) malformedGpsTag = true;
-      case 0x0003: // GPSLongitudeRef
+      case 0x0003:
         sawGpsCoordTag = true;
         lonRef = _readAsciiTag(
           bytes,
@@ -312,7 +294,7 @@ ExifGpsResult _extractFromTiff(Uint8List bytes, int start, int length) {
         if (lonRef != null) {
           sawNonEmptyAscii = true;
         }
-      case 0x0004: // GPSLongitude
+      case 0x0004:
         sawGpsCoordTag = true;
         lonAbs = _readDmsTag(view, length, entry, type, count, endian);
         if (lonAbs == null) malformedGpsTag = true;
@@ -320,7 +302,7 @@ ExifGpsResult _extractFromTiff(Uint8List bytes, int start, int length) {
   }
 
   if (!sawGpsCoordTag) return const ExifGpsResult.missing();
-  // Sebagian kamera menulis tag ref kosong ("\0") tanpa nilai koordinat saat GPS mati.
+
   if (!malformedGpsTag &&
       !sawNonEmptyAscii &&
       latAbs == null &&
@@ -348,7 +330,7 @@ ExifGpsResult _extractFromTiff(Uint8List bytes, int start, int length) {
   if (!hasValidCoordinates(latitude, longitude)) {
     return const ExifGpsResult.invalid();
   }
-  // Tolak koordinat placeholder (0, 0) yang sering ditulis kamera tanpa kunci GPS.
+
   if (latitude == 0.0 && longitude == 0.0) {
     return const ExifGpsResult.invalid();
   }
@@ -393,7 +375,6 @@ double? _readDmsTag(
   int count,
   Endian endian,
 ) {
-  // Type 5 = RATIONAL (unsigned), Type 10 = SRATIONAL (signed).
   if ((type != 5 && type != 10) || count < 3) return null;
   final dataOffset = view.getUint32(entryOffset + 8, endian);
   if (dataOffset + 24 > tiffLength) return null;

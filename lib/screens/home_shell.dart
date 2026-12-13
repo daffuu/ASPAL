@@ -82,9 +82,7 @@ class _HomeShellState extends State<HomeShell> {
       if (mounted) {
         setState(() => _pendingQueueCount = count);
       }
-    } catch (_) {
-      // Abaikan bila sesi belum siap.
-    }
+    } catch (_) {}
   }
 
   String _getSubtitle() {

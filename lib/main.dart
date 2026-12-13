@@ -16,14 +16,12 @@ Future<void> main() async {
   AppModules.init();
   AppModules.deviceRegistration.onRequestFid = _startFcm;
 
-  // Inisialisasi notifikasi lokal & izin Android 13+ (non-blocking).
   unawaited(
     AppModules.notifications
         .initialize(onNotificationTap: notificationRouter.local)
         .then((_) => AppModules.notifications.ensurePermission()),
   );
 
-  // Daftarkan WorkManager periodik (15 menit) khusus Android/iOS.
   if (AppModules.supportsWorkManager && !AppModules.useMockMode) {
     unawaited(_initBackgroundWorker());
   }
@@ -41,9 +39,7 @@ Future<void> _initBackgroundWorker() async {
   try {
     await AppModules.backgroundWorker.initialize();
     await AppModules.backgroundWorker.registerPeriodicSync();
-  } catch (_) {
-    // Kegagalan inisialisasi WorkManager tidak boleh memblokir aplikasi.
-  }
+  } catch (_) {}
 }
 
 final notificationRouter = ReportNotificationRouter(

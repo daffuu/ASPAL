@@ -32,7 +32,6 @@ class _Account extends Fake implements TokenProvider {
   Future<String?> getUserId() async => id;
 }
 
-// Keep native file/database I/O on the real event loop in widget tests.
 class _WidgetRepository extends Fake implements ReportRepository {
   _WidgetRepository(this.repo, this.io);
   final ReportRepository repo;
@@ -114,8 +113,6 @@ void main() {
   );
 
   Future<void> settle(WidgetTester t) async {
-    // A committed edit pops two routes and starts a second SQLite read.
-    // Advance route animations and drain newly scheduled native reads together.
     for (var frame = 0; frame < 80; frame++) {
       final pending = ui.pending;
       await t.runAsync(() async {

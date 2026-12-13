@@ -4,7 +4,6 @@ import 'feed_local_data_source.dart';
 import 'timeline_mapper.dart';
 import 'timeline_watermark_store.dart';
 
-/// Pemeriksa pembaruan tindak lanjut baru untuk laporan milik akun (FR-28 / UpdateCheckPort).
 class FollowupUpdateChecker implements UpdateCheckPort {
   FollowupUpdateChecker({
     required this._api,
@@ -25,7 +24,6 @@ class FollowupUpdateChecker implements UpdateCheckPort {
   static const int _pageLimit = 10;
   static const int _maxPagesPerCheck = 50;
 
-  // Guard single-flight per akun agar pemanggilan foreground + WorkManager yang overlap tidak ganda.
   final Map<String, Future<int>> _inFlight = {};
 
   @override
@@ -106,16 +104,13 @@ class FollowupUpdateChecker implements UpdateCheckPort {
                   : '$actorName memperbarui kondisi jalan: $conditionLabel.',
             });
             if (sent) notifiedCount++;
-          } catch (_) {
-            // Izin notifikasi ditolak atau error plugin tidak boleh menggagalkan pembaruan watermark.
-          }
+          } catch (_) {}
         }
       }
 
       final cursorAdvanced = nextCursor != null && nextCursor != cursor;
       cursor = nextCursor;
 
-      // Simpan watermark setelah halaman selesai diproses.
       await _watermarks.saveFollowupCursor(
         userId,
         cursor: cursor,

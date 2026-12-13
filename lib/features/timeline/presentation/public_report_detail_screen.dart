@@ -17,7 +17,6 @@ import '../domain/repositories/timeline_repository.dart';
 import 'followup_form_screen.dart';
 import 'timeline_widgets.dart';
 
-/// Layar detail laporan publik + kronologi tindak lanjut (FR-23, FR-25, FR-27).
 class PublicReportDetailScreen extends StatefulWidget {
   const PublicReportDetailScreen({
     super.key,
@@ -83,9 +82,7 @@ class _PublicReportDetailScreenState extends State<PublicReportDetailScreen> {
       if (widget.loadAuthHeaders != null) {
         try {
           refreshedHeaders = await widget.loadAuthHeaders!();
-        } catch (_) {
-          // Pertahankan header otorisasi terakhir jika pembacaan token gagal sementara.
-        }
+        } catch (_) {}
       }
       if (!mounted) return;
       setState(() {

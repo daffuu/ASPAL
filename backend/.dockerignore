@@ -7,3 +7,14 @@ secrets
 **/firebase-service-account*.json
 __pycache__
 .pytest_cache
+*.pem
+*.key
+id_rsa
+id_ed25519
+id_ecdsa
+*.p12
+*.jks
+*.keystore
+*.db
+*.sqlite*
+*.log

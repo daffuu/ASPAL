@@ -116,7 +116,6 @@ void main() {
       clock: clock.now,
     );
 
-    // Percobaan 1 gagal sementara -> backoff 30 detik
     api.nextError = TestFixtures.serverUnavailable503;
     await engine.trigger(TestFixtures.userAId);
     var item = adapter.get(TestFixtures.reportPendingUuid)!;
@@ -127,7 +126,6 @@ void main() {
       TestFixtures.baseTime.add(const Duration(seconds: 30)),
     );
 
-    // Percobaan 2 gagal sementara -> backoff 60 detik
     clock.advance(const Duration(seconds: 30));
     api.nextError = TestFixtures.networkTimeout;
     await engine.trigger(TestFixtures.userAId);
@@ -139,7 +137,6 @@ void main() {
       TestFixtures.baseTime.add(const Duration(seconds: 90)),
     );
 
-    // Percobaan 3 gagal sementara -> GAGAL_TERKIRIM
     clock.advance(const Duration(seconds: 60));
     api.nextError = TestFixtures.serverUnavailable503;
     await engine.trigger(TestFixtures.userAId);
@@ -147,7 +144,6 @@ void main() {
     expect(item.syncStatus, SyncStatus.gagalTerkirim);
     expect(item.retryCount, 3);
 
-    // Manual retry -> reset ke MENUNGGU_SINYAL dan kirim sukses
     api.onUpload = (_, _) => const ApiResponse(
       statusCode: 201,
       data: {'server_report_id': 'srv-rpt-retry'},
@@ -252,7 +248,6 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(uploadCalls, 1);
 
-    // Item kedua masuk saat item pertama sedang diunggah, lalu trigger() dipanggil bersamaan.
     adapter.put(item2);
     final secondRun = engine.trigger(TestFixtures.userAId);
 
@@ -312,15 +307,12 @@ void main() {
       clock: clock.now,
     );
 
-    // Pass awal tidak dapat mengklaim item karena next_retry_at belum jatuh tempo,
-    // tetapi harus menjadwalkan timer recovery foreground.
     await engine.trigger(TestFixtures.userAId);
     expect(
       adapter.get('rpt-persisted-backoff')?.syncStatus,
       SyncStatus.menungguSinyal,
     );
 
-    // Majukan clock melewati next_retry_at dan tunggu timer recovery berjalan otomatis.
     clock.advance(const Duration(seconds: 25));
     await Future<void>.delayed(const Duration(milliseconds: 80));
 
@@ -334,72 +326,74 @@ void main() {
     await session.dispose();
   });
 
-  test('P2-13: recoverExpiredClaims berjalan di semua adapter sebelum loop upload', () async {
-    final clock = FakeClock(TestFixtures.baseTime);
-    final session = FakeSessionPort(
-      initialSession: TestFixtures.sessionUserA(),
-    );
-    final api = FakeApiClient()
-      ..onUpload = (path, _) {
-        if (path == '/reports') {
+  test(
+    'P2-13: recoverExpiredClaims berjalan di semua adapter sebelum loop upload',
+    () async {
+      final clock = FakeClock(TestFixtures.baseTime);
+      final session = FakeSessionPort(
+        initialSession: TestFixtures.sessionUserA(),
+      );
+      final api = FakeApiClient()
+        ..onUpload = (path, _) {
+          if (path == '/reports') {
+            return const ApiResponse(
+              statusCode: 201,
+              data: {'server_report_id': 'srv-r1'},
+            );
+          }
           return const ApiResponse(
             statusCode: 201,
-            data: {'server_report_id': 'srv-r1'},
+            data: {'server_followup_id': 'srv-f1'},
           );
-        }
-        return const ApiResponse(
-          statusCode: 201,
-          data: {'server_followup_id': 'srv-f1'},
-        );
-      };
-    final conn = FakeConnectivityPort(initialReachable: true);
-    final reportAdapter = FakeQueueAdapter(
-      SyncKind.report,
-      initialItems: [TestFixtures.validReportQueueItem()],
-    );
-    final followupAdapter = FakeQueueAdapter(
-      SyncKind.followup,
-      initialItems: [
-        TestFixtures.validFollowupQueueItem(userId: TestFixtures.userAId),
-      ],
-    );
+        };
+      final conn = FakeConnectivityPort(initialReachable: true);
+      final reportAdapter = FakeQueueAdapter(
+        SyncKind.report,
+        initialItems: [TestFixtures.validReportQueueItem()],
+      );
+      final followupAdapter = FakeQueueAdapter(
+        SyncKind.followup,
+        initialItems: [
+          TestFixtures.validFollowupQueueItem(userId: TestFixtures.userAId),
+        ],
+      );
 
-    // Simulasikan followup sedang dalam lease MENGIRIM yang sudah kedaluwarsa.
-    await followupAdapter.claimNextDue(
-      TestFixtures.userAId,
-      clock.now(),
-      const Duration(minutes: 2),
-      1,
-    );
-    clock.advance(const Duration(minutes: 3));
+      await followupAdapter.claimNextDue(
+        TestFixtures.userAId,
+        clock.now(),
+        const Duration(minutes: 2),
+        1,
+      );
+      clock.advance(const Duration(minutes: 3));
 
-    final engine = SyncEngine(
-      sessionPort: session,
-      apiClient: api,
-      connectivityPort: conn,
-      adapters: [reportAdapter, followupAdapter],
-      scheduleForegroundRetries: false,
-      clock: clock.now,
-    );
+      final engine = SyncEngine(
+        sessionPort: session,
+        apiClient: api,
+        connectivityPort: conn,
+        adapters: [reportAdapter, followupAdapter],
+        scheduleForegroundRetries: false,
+        clock: clock.now,
+      );
 
-    final states = <QueueState>[];
-    final sub = engine.queueStateChanges.listen(states.add);
+      final states = <QueueState>[];
+      final sub = engine.queueStateChanges.listen(states.add);
 
-    await engine.trigger(TestFixtures.userAId);
-    await Future<void>.delayed(Duration.zero);
-    await sub.cancel();
+      await engine.trigger(TestFixtures.userAId);
+      await Future<void>.delayed(Duration.zero);
+      await sub.cancel();
 
-    // Tidak boleh ada state pending=0 & sending=0 saat baru 1 item terkirim (tengah batch).
-    final prematureZero = states.where(
-      (s) => s.pendingCount == 0 && s.sendingCount == 0 && s.batchSentCount < 2,
-    );
-    expect(prematureZero, isEmpty);
-    expect(states.last.batchSentCount, 2);
+      final prematureZero = states.where(
+        (s) =>
+            s.pendingCount == 0 && s.sendingCount == 0 && s.batchSentCount < 2,
+      );
+      expect(prematureZero, isEmpty);
+      expect(states.last.batchSentCount, 2);
 
-    await engine.dispose();
-    await conn.dispose();
-    await session.dispose();
-  });
+      await engine.dispose();
+      await conn.dispose();
+      await session.dispose();
+    },
+  );
 }
 
 class _CompleterUploadApiClient extends FakeApiClient {

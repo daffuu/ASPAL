@@ -1,5 +1,3 @@
-"""B5-C report routes. The integrator supplies the private media dependency."""
-
 import hashlib
 from datetime import UTC, datetime
 from typing import Annotated, Literal
@@ -78,7 +76,7 @@ def receipt(report, media):
         "thumbnail_url": (
             "/api/v1/media/" + thumb_asset.media_id if thumb_asset else None
         ),
-        "road_condition": "MASIH_RUSAK",  # Condition when the report was accepted.
+        "road_condition": "MASIH_RUSAK",
     }
 
 
@@ -128,7 +126,7 @@ def upload(
     )
     db.add(report)
     try:
-        db.flush()  # Unique index serializes concurrent retries before any media write.
+        db.flush()
     except IntegrityError:
         db.rollback()
         prior = db.scalar(
@@ -168,13 +166,13 @@ def upload(
                 )
             )
         db.flush()
-        db.refresh(report)  # MySQL timestamp precision is defined by the P0 schema.
+        db.refresh(report)
         result = receipt(report, assets(db, report))
         db.commit()
     except Exception:
         db.rollback()
-        # A lost commit acknowledgement can still mean COMMIT succeeded.
-        # Keep objects if the database cannot confirm that they are unreferenced.
+
+
         for key in keys:
             if db.get(MediaAssetTable, key) is None:
                 storage.discard(key)

@@ -48,12 +48,11 @@ class _StrippingPhotos extends ReportPhotos {
   @override
   Future<Uint8List> prepare(Uint8List input) async {
     prepareCalls++;
-    // Simulasi resize/kompresi yang membuang seluruh metadata EXIF.
+
     return cleanBytes;
   }
 }
 
-/// Membuat payload TIFF EXIF GPS valid (little-endian atau big-endian).
 Uint8List _buildTiffGps({
   required String latRef,
   required List<(int, int)> latDms,
@@ -61,12 +60,6 @@ Uint8List _buildTiffGps({
   required List<(int, int)> lonDms,
   Endian endian = Endian.little,
 }) {
-  // Layout:
-  // 0..7   : TIFF header (II/MM, 42, IFD0 offset = 8)
-  // 8..25  : IFD0 (1 entry: 0x8825 GPSInfoIFDPointer -> offset 26) + 4-byte next=0
-  // 26..79 : GPS IFD (4 entries: LatRef, Lat, LonRef, Lon) + 4-byte next=0
-  // 80..103: GPSLatitude rationals (3 * 8 bytes)
-  // 104..127: GPSLongitude rationals (3 * 8 bytes)
   final bytes = Uint8List(128);
   final view = ByteData.sublistView(bytes);
   if (endian == Endian.little) {
@@ -79,15 +72,13 @@ Uint8List _buildTiffGps({
   view.setUint16(2, 42, endian);
   view.setUint32(4, 8, endian);
 
-  // IFD0 at 8
   view.setUint16(8, 1, endian);
-  view.setUint16(10, 0x8825, endian); // GPSInfoIFDPointer
-  view.setUint16(12, 4, endian); // LONG
+  view.setUint16(10, 0x8825, endian);
+  view.setUint16(12, 4, endian);
   view.setUint32(14, 1, endian);
-  view.setUint32(18, 26, endian); // GPS IFD offset
+  view.setUint32(18, 26, endian);
   view.setUint32(22, 0, endian);
 
-  // GPS IFD at 26
   view.setUint16(26, 4, endian);
   void writeEntry(int index, int tag, int type, int count, int valueOrOffset) {
     final pos = 28 + index * 12;
@@ -97,7 +88,6 @@ Uint8List _buildTiffGps({
     view.setUint32(pos + 8, valueOrOffset, endian);
   }
 
-  // Inline ASCII entries (count=2 -> "<char>\0" at pos+8)
   writeEntry(0, 0x0001, 2, 2, 0);
   bytes[28 + 0 * 12 + 8] = latRef.codeUnitAt(0);
   bytes[28 + 0 * 12 + 9] = 0;
@@ -124,16 +114,15 @@ Uint8List _wrapJpegApp1Exif(Uint8List tiffPayload) {
   final exifPrefix = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00];
   final segLen = 2 + exifPrefix.length + tiffPayload.length;
   final out = BytesBuilder()
-    ..add([0xFF, 0xD8]) // SOI
-    ..add([0xFF, 0xE1, (segLen >> 8) & 0xFF, segLen & 0xFF]) // APP1
+    ..add([0xFF, 0xD8])
+    ..add([0xFF, 0xE1, (segLen >> 8) & 0xFF, segLen & 0xFF])
     ..add(exifPrefix)
     ..add(tiffPayload)
-    ..add([0xFF, 0xD9]); // EOI
+    ..add([0xFF, 0xD9]);
   return out.toBytes();
 }
 
 Uint8List _injectPngExifChunk(Uint8List pngBytes, Uint8List tiffPayload) {
-  // Masukkan chunk `eXIf` tepat sebelum chunk `IEND` (12 byte terakhir).
   final prefix = pngBytes.sublist(0, pngBytes.length - 12);
   final iend = pngBytes.sublist(pngBytes.length - 12);
   final lenBytes = ByteData(4)..setUint32(0, tiffPayload.length, Endian.big);
@@ -142,7 +131,7 @@ Uint8List _injectPngExifChunk(Uint8List pngBytes, Uint8List tiffPayload) {
     ..add(lenBytes.buffer.asUint8List())
     ..add(ascii.encode('eXIf'))
     ..add(tiffPayload)
-    ..add([0, 0, 0, 0]) // CRC dummy (parser EXIF tidak memblokir CRC)
+    ..add([0, 0, 0, 0])
     ..add(iend);
   return out.toBytes();
 }
@@ -191,7 +180,6 @@ void main() {
     test(
       'membaca EXIF GPS JPEG little-endian dan big-endian dengan akurat',
       () {
-        // Padang: -0.9471 (0° 56' 49.56" S), 100.3543 (100° 21' 15.48" E)
         final leJpeg = _wrapJpegApp1Exif(
           _buildTiffGps(
             latRef: 'S',
@@ -206,7 +194,6 @@ void main() {
         expect(leRes.latitude, closeTo(-0.9471, 0.0001));
         expect(leRes.longitude, closeTo(100.3543, 0.0001));
 
-        // Big-endian North/West: 37° 46' 29.64" N, 122° 25' 9.84" W
         final beJpeg = _wrapJpegApp1Exif(
           _buildTiffGps(
             latRef: 'N',
@@ -241,15 +228,25 @@ void main() {
       expect(extractExifGps(tinyPng).status, ExifGpsStatus.missing);
       expect(extractExifGps(Uint8List(0)).status, ExifGpsStatus.missing);
 
-      // APP1 EXIF terpotong
       final truncated = Uint8List.fromList([
-        0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x50,
-        0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
-        0x49, 0x49, 0x2A, // terpotong
+        0xFF,
+        0xD8,
+        0xFF,
+        0xE1,
+        0x00,
+        0x50,
+        0x45,
+        0x78,
+        0x69,
+        0x66,
+        0x00,
+        0x00,
+        0x49,
+        0x49,
+        0x2A,
       ]);
       expect(extractExifGps(truncated).status, ExifGpsStatus.invalid);
 
-      // Denominator nol
       final zeroDen = _wrapJpegApp1Exif(
         _buildTiffGps(
           latRef: 'S',
@@ -260,7 +257,6 @@ void main() {
       );
       expect(extractExifGps(zeroDen).status, ExifGpsStatus.invalid);
 
-      // Latitude > 90
       final outOfRange = _wrapJpegApp1Exif(
         _buildTiffGps(
           latRef: 'N',
@@ -271,7 +267,6 @@ void main() {
       );
       expect(extractExifGps(outOfRange).status, ExifGpsStatus.invalid);
 
-      // Ref tidak valid ('X')
       final badRef = _wrapJpegApp1Exif(
         _buildTiffGps(
           latRef: 'X',
@@ -282,7 +277,6 @@ void main() {
       );
       expect(extractExifGps(badRef).status, ExifGpsStatus.invalid);
 
-      // Placeholder (0, 0)
       final nullIsland = _wrapJpegApp1Exif(
         _buildTiffGps(
           latRef: 'N',
@@ -324,14 +318,14 @@ void main() {
         final photo = (await capture.capture(ImageSource.gallery))!;
         expect(gpsCalls, 0);
         expect(stripping.prepareCalls, 1);
-        expect(photo.bytes, tinyPng); // hasil kompresi sudah tanpa EXIF
+        expect(photo.bytes, tinyPng);
         expect(photo.photoSource, ReportPhotoSource.gallery);
         expect(photo.source, ReportGpsSource.exif);
         expect(photo.exifStatus, ExifGpsStatus.found);
         expect(photo.location, isNotNull);
         expect(photo.location!.latitude, closeTo(-0.9471, 0.0001));
         expect(photo.location!.longitude, closeTo(100.3543, 0.0001));
-        // Akurasi EXIF tidak diketahui -> WAJIB null, bukan akurasi palsu.
+
         expect(photo.location!.accuracy, isNull);
       });
 
@@ -342,7 +336,6 @@ void main() {
           throw StateError('unexpected');
         }
 
-        // 1. Tanpa EXIF
         final noExifCapture = ReportCapture(
           photos: photos,
           pick: (_) async => XFile.fromData(tinyPng),
@@ -355,7 +348,6 @@ void main() {
         expect(noExif.location, isNull);
         expect(noExif.warning, contains('EXIF'));
 
-        // 2. EXIF rusak
         final corruptExifCapture = ReportCapture(
           photos: photos,
           pick: (_) async => XFile.fromData(tinyPng),
@@ -370,7 +362,6 @@ void main() {
         expect(corrupt.location, isNull);
         expect(corrupt.warning, contains('tidak valid'));
 
-        // 3. EXIF throw exception -> unreadable
         final unreadableCapture = ReportCapture(
           photos: photos,
           pick: (_) async => XFile.fromData(tinyPng),
@@ -422,14 +413,13 @@ void main() {
 
   group('Validasi Konfirmasi Lokasi, Kirim Semua, Wire Payload, & Sync Tanpa GPS Ulang', () {
     test('Kirim menolak lokasi belum terkonfirmasi (termasuk EXIF) dan memastikan gps_accuracy null untuk non-GPS', () async {
-      // EXIF sebagai titik awal belum terkonfirmasi -> ditolak saat Kirim.
       await expectLater(
         form.save(
           newPhoto: tinyPng,
           photoSource: ReportPhotoSource.gallery,
           source: ReportGpsSource.exif,
           locationConfirmed: false,
-          accuracy: 99, // harus diabaikan/dinolkan untuk exif
+          accuracy: 99,
           latitude: '-0.9471',
           longitude: '100.3543',
           category: 'Lubang',
@@ -439,7 +429,6 @@ void main() {
       );
       expect(await repo.getReportsByUser(), isEmpty);
 
-      // Simpan sebagai draft EXIF belum terkonfirmasi -> diizinkan, gps_accuracy = null.
       await form.save(
         newPhoto: tinyPng,
         photoSource: ReportPhotoSource.gallery,
@@ -458,7 +447,6 @@ void main() {
       expect(draft.content.gpsAccuracy, isNull);
       expect(draft.content.locationConfirmed, isFalse);
 
-      // Konfirmasi lokasi -> Kirim berhasil, gps_accuracy tetap null.
       await form.save(
         editing: draft,
         existingPath: draft.content.photoLocalPath,
@@ -484,7 +472,6 @@ void main() {
       final module = ReportsModule(db, account, sync: syncPort, photos: photos);
       final modForm = ReportFormService(module.repository, photos: photos);
 
-      // Draft 1: Galeri EXIF lengkap TAPI belum dikonfirmasi -> harus dilewati!
       await modForm.save(
         newPhoto: tinyPng,
         photoSource: ReportPhotoSource.gallery,
@@ -494,7 +481,7 @@ void main() {
         longitude: '100.3543',
         category: 'Lubang',
       );
-      // Draft 2: Kamera lengkap dan SUDAH dikonfirmasi -> harus masuk antrean!
+
       await modForm.save(
         newPhoto: tinyPng,
         photoSource: ReportPhotoSource.camera,
@@ -505,7 +492,7 @@ void main() {
         longitude: '100.3550',
         category: 'Retak',
       );
-      // Draft 3: Galeri device_gps lengkap dan SUDAH dikonfirmasi -> harus masuk antrean!
+
       await modForm.save(
         newPhoto: tinyPng,
         photoSource: ReportPhotoSource.gallery,
@@ -571,7 +558,6 @@ void main() {
       );
       addTearDown(sessions.dispose);
 
-      // Cek normalisasi wire payload untuk keempat gps_source.
       for (final (localSource, wireSource) in [
         (ReportGpsSource.camera, 'camera'),
         (ReportGpsSource.exif, 'manual'),
@@ -597,7 +583,6 @@ void main() {
         expect(payload.containsKey('location_confirmed'), isFalse);
       }
 
-      // Masukkan laporan galeri EXIF terkonfirmasi, lalu uji retry via SyncEngine.
       await form.save(
         newPhoto: tinyPng,
         photoSource: ReportPhotoSource.gallery,
@@ -654,10 +639,9 @@ void main() {
       );
       addTearDown(engine.dispose);
 
-      // Percobaan 1: transient 503 -> dijadwalkan retry tanpa mengubah koordinat.
       await engine.trigger('user-a');
       clockNow = clockNow.add(const Duration(seconds: 35));
-      // Percobaan 2: sukses dengan koordinat & report_id identik (idempoten).
+
       await engine.trigger('user-a');
 
       expect(sentPayloads, hasLength(2));
@@ -670,7 +654,7 @@ void main() {
 
       final synced = (await repo.getReportById(report.reportId))!;
       expect(synced.syncStatus, SyncStatus.terkirim);
-      // Nilai gps_source lokal tetap 'exif' (tidak tertimpa).
+
       expect(synced.content.gpsSource, ReportGpsSource.exif);
       expect(synced.content.photoSource, ReportPhotoSource.gallery);
       expect(synced.content.locationConfirmed, isTrue);
@@ -692,7 +676,6 @@ void main() {
         final photoDraft = await migPhotos.persist(tinyPng);
         final now = DateTime.utc(2026, 12, 12, 10, 0);
 
-        // 1. Buat database v3 aktual (v1 + v2 + v3).
         final storeV3 = AppDatabase(
           factory: databaseFactoryFfiNoIsolate,
           filePath: migPath,
@@ -782,7 +765,6 @@ void main() {
         });
         await storeV3.close();
 
-        // 2. Buka ulang dengan migrasi default (v4).
         final storeV4 = AppDatabase(
           factory: databaseFactoryFfiNoIsolate,
           filePath: migPath,
@@ -820,7 +802,6 @@ void main() {
           'legacy-queued-b',
         ))!;
 
-        // Draft lama tetap perlu konfirmasi; item antrean/gagal/terkirim lama terkompatibilitas.
         expect(legacyDraft.content.locationConfirmed, isFalse);
         expect(legacyDraft.content.photoSource, ReportPhotoSource.gallery);
         expect(legacyQueued.content.locationConfirmed, isTrue);
@@ -829,14 +810,13 @@ void main() {
         expect(legacyFailed.content.photoSource, ReportPhotoSource.gallery);
         expect(legacySent.content.locationConfirmed, isTrue);
         expect(legacyOther.content.locationConfirmed, isTrue);
-        // Isolasi akun tetap terjaga.
+
         expect(await v4Local.getById('user-a', 'legacy-queued-b'), isNull);
-        // Media lokal tidak terhapus saat migrasi.
+
         expect(await photoQueued.exists(), isTrue);
         expect(await photoFailed.exists(), isTrue);
         expect(await photoDraft.exists(), isTrue);
 
-        // Kirim Semua melewati draft lama yg belum terkonfirmasi, tanpa mengganggu antrean lama.
         final skipped = await v4Local.enqueue(
           'user-a',
           const {},
@@ -848,7 +828,6 @@ void main() {
           SyncStatus.draft,
         );
 
-        // Antrean lama (MENUNGGU_SINYAL) & gagal lama (requeueFailed) tetap bisa diproses!
         final sessions = FakeSessionPort(
           initialSession: SessionSnapshot(
             userId: 'user-a',
@@ -934,7 +913,6 @@ void main() {
         await tester.tap(find.text('Buka Peta'));
         await tester.pumpAndSettle();
 
-        // Awalnya titik berasal dari EXIF dan pin tengah tampil.
         expect(
           find.byKey(const ValueKey('center-location-pin')),
           findsOneWidget,
@@ -947,7 +925,6 @@ void main() {
             )
             .data!;
 
-        // Geser peta -> koordinat tengah berubah dan sumber menjadi manual tanpa akurasi palsu.
         await tester.drag(find.byType(FlutterMap), const Offset(-120, -80));
         await tester.pumpAndSettle();
         final movedText = tester
@@ -958,7 +935,6 @@ void main() {
         expect(movedText, isNot(equals(initialText)));
         expect(find.textContaining('Koordinat manual'), findsOneWidget);
 
-        // Alternatif GPS terkini: Batal tidak memanggil GPS, Setuju memanggil GPS.
         await tester.tap(find.text('Gunakan GPS Terkini'));
         await tester.pumpAndSettle();
         expect(find.text('Gunakan GPS Perangkat Terkini?'), findsOneWidget);
@@ -974,12 +950,10 @@ void main() {
         expect(find.textContaining('GPS perangkat terkini'), findsOneWidget);
         expect(find.textContaining('-0.950000'), findsOneWidget);
 
-        // Geser peta lagi -> sumber kembali manual & akurasi direset ke null.
         await tester.drag(find.byType(FlutterMap), const Offset(90, 50));
         await tester.pumpAndSettle();
         expect(find.textContaining('Koordinat manual'), findsOneWidget);
 
-        // Konfirmasi lokasi -> mengembalikan hasil terkonfirmasi dengan gpsAccuracy null.
         await tester.tap(find.byKey(const ValueKey('picker-confirm-location')));
         await tester.pumpAndSettle();
 
@@ -1029,7 +1003,6 @@ void main() {
         await tester.tap(find.text('Buka Offline'));
         await tester.pumpAndSettle();
 
-        // Banner fallback offline tampil, namun tombol Konfirmasi Lokasi tetap aktif untuk EXIF!
         expect(
           find.textContaining('Peta dasar tidak tersedia saat offline'),
           findsOneWidget,
@@ -1175,7 +1148,6 @@ void main() {
         await tester.tap(find.text('Buka Peta Manual'));
         await tester.pumpAndSettle();
 
-        // 1. Input manual invalid lalu tutup panel -> Konfirmasi Lokasi tidak boleh memakai koordinat lama.
         await tester.tap(find.text('Input Koordinat Manual'));
         await tester.pumpAndSettle();
         await tester.enterText(
@@ -1196,7 +1168,6 @@ void main() {
           findsOneWidget,
         );
 
-        // 2. Perbaiki ke koordinat valid, tutup panel manual tanpa Terapkan, lalu Konfirmasi Lokasi.
         await tester.enterText(
           find.byKey(const ValueKey('picker-manual-lat')),
           '-0.955500',
@@ -1253,29 +1224,22 @@ void main() {
           ),
         );
 
-        // Ambil foto dari kamera
         await tester.tap(find.text('Ambil / Pilih Foto'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Ambil dari Kamera'));
         await tester.pumpAndSettle();
 
-        // GPS otomatis terkunci (tidak ada Pilih/Ubah Titik Lokasi untuk kamera)
-        expect(
-          find.text('GPS kamera'),
-          findsNothing,
-        ); // tampil dengan prefix Sumber lokasi
+        expect(find.text('GPS kamera'), findsNothing);
         expect(find.textContaining('GPS kamera'), findsOneWidget);
         expect(find.text('Perlu Konfirmasi'), findsOneWidget);
         expect(find.text('Pilih Titik Lokasi'), findsNothing);
         expect(find.text('Ubah Titik Lokasi'), findsNothing);
         expect(find.text('Ambil Ulang GPS'), findsOneWidget);
 
-        // Konfirmasi lokasi -> status menjadi Lokasi Terkonfirmasi
         await tester.tap(find.text('Konfirmasi Lokasi'));
         await tester.pumpAndSettle();
         expect(find.text('Lokasi Terkonfirmasi'), findsOneWidget);
 
-        // Ambil ulang GPS (masih di lokasi) -> koordinat berubah & konfirmasi direset!
         await tester.tap(find.text('Ambil Ulang GPS'));
         await tester.pumpAndSettle();
         expect(find.text('Ambil Ulang GPS Kamera?'), findsOneWidget);
@@ -1322,7 +1286,6 @@ void main() {
           ),
         );
 
-        // 1. Pilih foto galeri ber-EXIF -> titik awal EXIF belum terkonfirmasi.
         await tester.tap(find.text('Ambil / Pilih Foto'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Pilih dari Galeri'));
@@ -1332,7 +1295,6 @@ void main() {
         expect(find.text('Perlu Konfirmasi'), findsOneWidget);
         expect(find.text('Ubah Titik Lokasi'), findsOneWidget);
 
-        // 2. Konfirmasi lokasi, lalu Simpan Draft langsung dan verifikasi persistensi.
         await tester.tap(find.text('Konfirmasi Lokasi'));
         await tester.pumpAndSettle();
         expect(find.text('Lokasi Terkonfirmasi'), findsOneWidget);
@@ -1340,7 +1302,7 @@ void main() {
         await tester.runAsync(() async {
           final saveBtn = find.widgetWithText(OutlinedButton, 'Simpan Draft');
           tester.widget<OutlinedButton>(saveBtn).onPressed!();
-          // Tunggu SQLite selesai menyimpan.
+
           for (var i = 0; i < 40; i++) {
             final items = await repo.getReportsByUser();
             if (items.isNotEmpty) break;
@@ -1357,7 +1319,6 @@ void main() {
         expect(savedDraft.content.gpsAccuracy, isNull);
         expect(savedDraft.content.locationConfirmed, isTrue);
 
-        // 3. Reopen draft pada instance layar baru -> status konfirmasi DIPERTAHANKAN!
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
@@ -1374,7 +1335,6 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Lokasi Terkonfirmasi'), findsOneWidget);
 
-        // 4. Masuk ke Form Detail -> ubah koordinat manual -> konfirmasi WAJIB reset & Kirim ditolak!
         await tester.ensureVisible(
           find.text('Selanjutnya (Isi Detail Laporan)'),
         );
@@ -1396,7 +1356,6 @@ void main() {
         expect(find.text('Perlu Konfirmasi'), findsOneWidget);
         expect(find.text('Konfirmasi Lokasi'), findsOneWidget);
 
-        // Coba Kirim sebelum konfirmasi ulang -> ditolak dengan pesan jelas.
         final sendBtn = find.widgetWithText(FilledButton, 'Kirim');
         await tester.ensureVisible(sendBtn);
         await tester.tap(sendBtn);
@@ -1411,7 +1370,6 @@ void main() {
           findsOneWidget,
         );
 
-        // 5. Kembali ke Step 1 & ganti foto pada draft terkonfirmasi -> konfirmasi WAJIB reset!
         await tester.pageBack();
         await tester.pumpAndSettle();
         expect(find.text('Lokasi Terkonfirmasi'), findsOneWidget);
@@ -1455,7 +1413,6 @@ void main() {
         ),
       );
 
-      // Pilih galeri tanpa EXIF -> tidak ada koordinat -> tetap bisa Simpan Draft.
       await tester.tap(find.text('Ambil / Pilih Foto'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pilih dari Galeri'));
@@ -1485,7 +1442,6 @@ void main() {
     });
 
     test('foto galeri tanpa EXIF (termasuk GPSInfoIFDPointer=0) mengembalikan status missing dan pesan tepat', () async {
-      // TIFF dengan tag 0x8825 (GPSInfoIFDPointer) = 0 (umum pada kamera Android saat GPS mati).
       final tiffZeroPtr = Uint8List(32);
       final view = ByteData.sublistView(tiffZeroPtr);
       tiffZeroPtr[0] = 0x49;
@@ -1496,7 +1452,7 @@ void main() {
       view.setUint16(10, 0x8825, Endian.little);
       view.setUint16(12, 4, Endian.little);
       view.setUint32(14, 1, Endian.little);
-      view.setUint32(18, 0, Endian.little); // pointer = 0
+      view.setUint32(18, 0, Endian.little);
       view.setUint32(22, 0, Endian.little);
 
       final jpegZeroGpsPtr = _wrapJpegApp1Exif(tiffZeroPtr);
@@ -1544,7 +1500,7 @@ void main() {
           ),
           pick: (_) async {
             pickIndex++;
-            // Pilihan pertama ber-EXIF, pilihan kedua tanpa EXIF.
+
             return XFile.fromData(pickIndex == 1 ? pngWithExif : tinyPng);
           },
           locate: () async => throw StateError('Galeri tidak boleh auto-GPS'),
@@ -1562,7 +1518,6 @@ void main() {
           ),
         );
 
-        // 1. Pilih foto galeri ber-EXIF dulu lalu konfirmasi lokasi.
         await tester.tap(find.text('Ambil / Pilih Foto'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Pilih dari Galeri'));
@@ -1572,30 +1527,27 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Lokasi Terkonfirmasi'), findsOneWidget);
 
-        // 2. Ganti dengan foto galeri TANPA EXIF -> tidak mewarisi koordinat lama.
         await tester.tap(find.text('Foto Galeri'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Pilih dari Galeri'));
         await tester.pumpAndSettle();
 
-        // Foto tetap ditampilkan di formulir.
         expect(find.byType(Image), findsOneWidget);
-        // Pesan ketiadaan EXIF tampil tepat (di kartu info & snackbar tanpa duplikasi).
+
         expect(find.text(expectedMessage), findsAtLeastNWidgets(1));
         expect(
           find.textContaining('simpan draft. Foto dapat disimpan'),
           findsNothing,
         );
-        // Sumber lokasi Koordinat manual, koordinat foto sebelumnya hilang.
+
         expect(find.textContaining('Koordinat manual'), findsOneWidget);
         expect(find.textContaining('-0.947100'), findsNothing);
         expect(find.textContaining('100.354300'), findsNothing);
         expect(find.text('Lokasi Belum Lengkap'), findsOneWidget);
-        // Tombol Pilih Titik Lokasi dan Gunakan GPS Terkini tersedia.
+
         expect(find.text('Pilih Titik Lokasi'), findsOneWidget);
         expect(find.text('Gunakan GPS Terkini'), findsOneWidget);
 
-        // 3. Masuk ke form Detail: Kirim tanpa lokasi/konfirmasi ditolak, Simpan Draft berhasil.
         await tester.ensureVisible(
           find.text('Selanjutnya (Isi Detail Laporan)'),
         );
@@ -1614,8 +1566,7 @@ void main() {
         final validationMessage = find.text(
           'Lengkapi koordinat lokasi yang valid sebelum Kirim.',
         );
-        // File I/O runs on the real clock. Pump frames until its UI result
-        // appears, keeping the deadline only as a bound for a broken form.
+
         final elapsed = Stopwatch()..start();
         while (validationMessage.evaluate().isEmpty &&
             elapsed.elapsed < const Duration(seconds: 10)) {
@@ -1624,13 +1575,9 @@ void main() {
           );
           await tester.pump(const Duration(milliseconds: 16));
         }
-        expect(
-          validationMessage,
-          findsOneWidget,
-        );
+        expect(validationMessage, findsOneWidget);
         expect(await tester.runAsync(repo.getReportsByUser), isEmpty);
 
-        // Simpan sebagai draft tanpa lokasi tetap diizinkan.
         final saveBtn = find.widgetWithText(OutlinedButton, 'Simpan Draft');
         await tester.ensureVisible(saveBtn);
         await tester.runAsync(() async {

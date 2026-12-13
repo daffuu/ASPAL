@@ -50,8 +50,7 @@ class _SettingsTabState extends State<SettingsTab> {
   @override
   void initState() {
     super.initState();
-    // Cache-first: UI langsung membaca cache yang ada di AuthController.
-    // Kemudian secara asinkron memperbarui profil jika online.
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _getController().refreshProfile();
       _refreshNotificationStatus();
@@ -242,7 +241,6 @@ class _SettingsTabState extends State<SettingsTab> {
     BuildContext context,
     AuthController controller,
   ) async {
-    // 1. Periksa jumlah item (laporan dan tindak lanjut) yang belum terkirim
     final int unsentCount;
     try {
       unsentCount = await controller.getUnsentItemCount();
@@ -259,7 +257,6 @@ class _SettingsTabState extends State<SettingsTab> {
     if (!context.mounted) return;
 
     if (unsentCount > 0) {
-      // 2. Tampilkan dialog peringatan FR-03 jika ada item belum terkirim
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogCtx) {
@@ -300,7 +297,6 @@ class _SettingsTabState extends State<SettingsTab> {
         },
       );
 
-      // Jika pengguna membatalkan, jangan ubah sesi atau data
       if (confirmed != true) {
         return;
       }
@@ -308,7 +304,6 @@ class _SettingsTabState extends State<SettingsTab> {
 
     if (!context.mounted) return;
 
-    // 3. Lakukan logout dan pembersihan data lokal akun
     final LogoutResult result;
     try {
       await widget.onBeforeLogout?.call();
@@ -325,7 +320,6 @@ class _SettingsTabState extends State<SettingsTab> {
 
     if (!context.mounted) return;
 
-    // Jika pencabutan sesi di server belum terkonfirmasi (misal saat offline)
     if (result.hasUnconfirmedServerRevocation) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -370,7 +364,6 @@ class _SettingsTabState extends State<SettingsTab> {
                 ),
                 child: Column(
                   children: [
-                    // Item Profil Pengguna (Edit Nama)
                     _SettingsItem(
                       key: const Key('settings-profile-item'),
                       icon: Icons.person_outline,
@@ -389,7 +382,6 @@ class _SettingsTabState extends State<SettingsTab> {
                     ),
                     const Divider(height: 1, color: AppColors.border),
 
-                    // Item Ubah Kata Sandi
                     _SettingsItem(
                       key: const Key('settings-change-password-item'),
                       icon: Icons.lock_outline,
@@ -408,7 +400,6 @@ class _SettingsTabState extends State<SettingsTab> {
                     ),
                     const Divider(height: 1, color: AppColors.border),
 
-                    // Item Pengaturan Tambahan (aktif dengan info & aksi nyata)
                     ValueListenableBuilder<String?>(
                       valueListenable: AppModules.fcm.installationId,
                       builder: (_, id, _) => _SettingsItem(
@@ -475,7 +466,7 @@ class _SettingsTabState extends State<SettingsTab> {
                 ),
               ),
               const SizedBox(height: 20),
-              // Tombol Logout dengan penanganan konfirmasi data antrean (FR-03)
+
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton(

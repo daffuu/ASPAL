@@ -41,73 +41,77 @@ void main() {
       routes: {
         AppRoutes.login: (_) => LoginScreen(controller: authController),
         AppRoutes.home: (_) => const Scaffold(body: Text('Home Screen')),
-        AppRoutes.register: (_) => const Scaffold(body: Text('Register Screen')),
+        AppRoutes.register: (_) =>
+            const Scaffold(body: Text('Register Screen')),
       },
     );
   }
 
   group('LoginScreen Widget Tests (FR-02)', () {
-    testWidgets('Tampilan form login awal dan tidak ada tombol Guest maupun Tes 404',
-        (tester) async {
-      await tester.pumpWidget(buildTestWidget());
-      await tester.pumpAndSettle();
+    testWidgets(
+      'Tampilan form login awal dan tidak ada tombol Guest maupun Tes 404',
+      (tester) async {
+        await tester.pumpWidget(buildTestWidget());
+        await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('login-email')), findsOneWidget);
-      expect(find.byKey(const Key('login-password')), findsOneWidget);
-      expect(find.byKey(const Key('login-submit')), findsOneWidget);
-      expect(find.byKey(const Key('to-register-btn')), findsOneWidget);
+        expect(find.byKey(const Key('login-email')), findsOneWidget);
+        expect(find.byKey(const Key('login-password')), findsOneWidget);
+        expect(find.byKey(const Key('login-submit')), findsOneWidget);
+        expect(find.byKey(const Key('to-register-btn')), findsOneWidget);
 
-      // Pastikan tombol guest dan tes 404 telah dihapus
-      expect(find.text('Masuk sebagai Tamu (Guest)'), findsNothing);
-      expect(find.text('Tes 404'), findsNothing);
-    });
+        expect(find.text('Masuk sebagai Tamu (Guest)'), findsNothing);
+        expect(find.text('Tes 404'), findsNothing);
+      },
+    );
 
-    testWidgets('Login berhasil dengan kredensial benar dan berpindah ke Home',
-        (tester) async {
-      await tester.pumpWidget(buildTestWidget());
-      await tester.pumpAndSettle();
+    testWidgets(
+      'Login berhasil dengan kredensial benar dan berpindah ke Home',
+      (tester) async {
+        await tester.pumpWidget(buildTestWidget());
+        await tester.pumpAndSettle();
 
-      await tester.enterText(
-        find.byKey(const Key('login-email')),
-        'zaki@aspal.id',
-      );
-      await tester.enterText(
-        find.byKey(const Key('login-password')),
-        'password123',
-      );
+        await tester.enterText(
+          find.byKey(const Key('login-email')),
+          'zaki@aspal.id',
+        );
+        await tester.enterText(
+          find.byKey(const Key('login-password')),
+          'password123',
+        );
 
-      await tester.tap(find.byKey(const Key('login-submit')));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('login-submit')));
+        await tester.pumpAndSettle();
 
-      // Berpindah ke Home Screen
-      expect(find.text('Home Screen'), findsOneWidget);
-      expect(authController.isAuthenticated, isTrue);
-      expect(authController.currentUser?.email, equals('zaki@aspal.id'));
-    });
+        expect(find.text('Home Screen'), findsOneWidget);
+        expect(authController.isAuthenticated, isTrue);
+        expect(authController.currentUser?.email, equals('zaki@aspal.id'));
+      },
+    );
 
-    testWidgets('Login gagal dengan kredensial salah dan menampilkan SnackBar',
-        (tester) async {
-      await tester.pumpWidget(buildTestWidget());
-      await tester.pumpAndSettle();
+    testWidgets(
+      'Login gagal dengan kredensial salah dan menampilkan SnackBar',
+      (tester) async {
+        await tester.pumpWidget(buildTestWidget());
+        await tester.pumpAndSettle();
 
-      await tester.enterText(
-        find.byKey(const Key('login-email')),
-        'zaki@aspal.id',
-      );
-      await tester.enterText(
-        find.byKey(const Key('login-password')),
-        'wrongpassword',
-      );
+        await tester.enterText(
+          find.byKey(const Key('login-email')),
+          'zaki@aspal.id',
+        );
+        await tester.enterText(
+          find.byKey(const Key('login-password')),
+          'wrongpassword',
+        );
 
-      await tester.tap(find.byKey(const Key('login-submit')));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('login-submit')));
+        await tester.pumpAndSettle();
 
-      // Tetap di Login dan SnackBar error muncul
-      expect(find.text('Home Screen'), findsNothing);
-      expect(find.byType(SnackBar), findsOneWidget);
-      expect(find.textContaining('tidak sesuai'), findsOneWidget);
-      expect(authController.isAuthenticated, isFalse);
-    });
+        expect(find.text('Home Screen'), findsNothing);
+        expect(find.byType(SnackBar), findsOneWidget);
+        expect(find.textContaining('tidak sesuai'), findsOneWidget);
+        expect(authController.isAuthenticated, isFalse);
+      },
+    );
 
     testWidgets('Navigasi dari LoginScreen ke RegisterScreen', (tester) async {
       await tester.pumpWidget(buildTestWidget());

@@ -5,7 +5,6 @@ import 'timeline_mapper.dart';
 
 const String kHistoryRestorePath = '/me/history';
 
-/// Implementasi kontrak HistoryPort P0 untuk entitas tindak lanjut (Daffa).
 class FollowupHistoryAdapter implements HistoryPort {
   FollowupHistoryAdapter({
     required this._local,
@@ -67,11 +66,7 @@ class FollowupHistoryAdapter implements HistoryPort {
         if (!isFollowup) continue;
         if (json['user_id'] != userId) continue;
         restored.add(
-          followupFromApiJson(
-            json,
-            cachedAt: now,
-            mediaBaseUrl: mediaBaseUrl,
-          ),
+          followupFromApiJson(json, cachedAt: now, mediaBaseUrl: mediaBaseUrl),
         );
       }
       await _local.upsertRestoredSent(userId, restored);

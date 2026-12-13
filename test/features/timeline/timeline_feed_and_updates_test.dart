@@ -11,7 +11,6 @@ import '../../support/fake_ports.dart';
 import '../../support/test_fixtures.dart';
 import 'timeline_test_db.dart';
 
-/// ApiClient palsu yang juga merekam query params dan mendukung respons async/lambat untuk uji overlap.
 class _RecordingApiClient implements ApiClient {
   final List<({String method, String path, Map<String, String>? query})> calls =
       [];
@@ -134,7 +133,7 @@ void main() {
         severity: 'Parah',
         roadCondition: RoadCondition.masihRusak,
       );
-      // Minta limit=50 harus di-clamp jadi 10 sesuai KEPUTUSAN_TEKNIS_ASPAL.md.
+
       final onlinePage = await timelineRepo.fetchTimeline(
         filter: filter,
         limit: 50,
@@ -145,7 +144,6 @@ void main() {
       expect(onlinePage.lastSyncedAt, clock.now());
       expect(await timelineRepo.getLastFeedSyncAt(), clock.now());
 
-      // Offline pada halaman 1 -> fallback ke cache SQLite + timestamp pembaruan.
       api.handler = (_, _, _) async => throw TestFixtures.offlineError;
       final cachedPage = await timelineRepo.fetchTimeline(filter: filter);
       expect(cachedPage.fromCache, isTrue);
@@ -153,13 +151,11 @@ void main() {
       expect(cachedPage.items.single.serverReportId, 'srv-10');
       expect(cachedPage.lastSyncedAt, clock.now());
 
-      // Offline saat memuat halaman berikutnya (cursor != null) harus melempar error.
       await expectLater(
         timelineRepo.fetchTimeline(filter: filter, cursor: 'cur-2'),
         throwsA(isA<ApiFailure>()),
       );
 
-      // Error 401/sessionExpired tidak boleh disembunyikan oleh cache.
       api.handler = (_, _, _) async => throw TestFixtures.unauthorized401;
       await expectLater(
         timelineRepo.fetchTimeline(filter: filter),
@@ -174,7 +170,6 @@ void main() {
     });
 
     test('fetchReportDetail loads report + chronological followups, merges local draft, and works offline', () async {
-      // Draft lokal milik akun A untuk srv-10 harus tetap tampil kronologis.
       await followupLocal.insert(
         Followup(
           followupId: 'fu-local-draft',
@@ -240,7 +235,6 @@ void main() {
         'fu-local-draft',
       ]);
 
-      // Offline -> tetap menampilkan post + followup kronologis dari cache.
       api.handler = (_, _, _) async => throw TestFixtures.offlineError;
       final offlineDetail = (await timelineRepo.fetchReportDetail('srv-10'))!;
       expect(offlineDetail.fromCache, isTrue);
@@ -331,7 +325,6 @@ void main() {
       expect(detailA.post.thumbnailPath, '/local/cache/rpt-db-1.thumb.photo');
       expect(detailA.post.roadCondition, RoadCondition.sedangDiperbaiki);
 
-      // Akun B tidak boleh melihat fallback laporan lokal milik Akun A.
       session.emitSession(TestFixtures.sessionUserB(generation: 1));
       expect(await timelineRepo.fetchReportDetail('srv-db-1'), isNull);
     });
@@ -404,7 +397,6 @@ void main() {
         'synced_at': '2026-12-11T09:31:00Z',
       };
 
-      // Refresh 1: kedua followup server masuk cache.
       api.handler = (_, _, _) async => ApiResponse(
         statusCode: 200,
         data: reportJson([fuKeep, fuDeletedOnServer]),
@@ -417,7 +409,6 @@ void main() {
         'fu-queued-keep',
       ]);
 
-      // Refresh 2: sf-gone dihapus di server -> harus ikut terhapus dari cache.
       api.handler = (_, _, _) async =>
           ApiResponse(statusCode: 200, data: reportJson([fuKeep]));
       final second = (await timelineRepo.fetchReportDetail('srv-del-1'))!;
@@ -427,7 +418,6 @@ void main() {
         'fu-queued-keep',
       ]);
 
-      // Refresh 3: server mengembalikan list kosong -> semua cache server bersih, draft/antrean lokal tetap utuh.
       api.handler = (_, _, _) async =>
           ApiResponse(statusCode: 200, data: reportJson([]));
       final third = (await timelineRepo.fetchReportDetail('srv-del-1'))!;
@@ -436,7 +426,6 @@ void main() {
         'fu-queued-keep',
       ]);
 
-      // Offline sesudahnya juga tidak memunculkan ghost followup lagi.
       api.handler = (_, _, _) async => throw TestFixtures.offlineError;
       final offlineAfter = (await timelineRepo.fetchReportDetail('srv-del-1'))!;
       expect(offlineAfter.followups.map((f) => f.followupId), [
@@ -459,7 +448,6 @@ void main() {
           now: clock.now,
         );
 
-        // Seed cache laporan milik Akun A yang kondisinya masih MASIH_RUSAK.
         await feedLocal.upsertPosts(TestFixtures.userAId, [
           FeedPost(
             serverReportId: 'srv-own-1',
@@ -475,7 +463,6 @@ void main() {
           ),
         ]);
 
-        // Pemeriksaan pertama: event lama tidak memicu notifikasi, tapi watermark tersimpan.
         api.handler = (method, reqPath, query) async {
           expect(method, 'GET');
           expect(reqPath, '/me/followup-updates');
@@ -502,7 +489,6 @@ void main() {
         expect(await checker.checkUpdates(TestFixtures.userAId), 0);
         expect(notifier.sent, isEmpty);
 
-        // Pemeriksaan kedua: 1 event akun sendiri (abaikan), 1 event Akun B + duplikatnya (notif 1x + refresh cache).
         api.handler = (method, reqPath, query) async {
           expect(query?['cursor'], 'evt-old-1');
           return const ApiResponse(
@@ -561,7 +547,6 @@ void main() {
         );
         expect(cachedFollowups.single.followupId, 'fu-client-b-3');
 
-        // Logout membersihkan watermark akun A tanpa menyentuh akun B, last_sync_at (Hasyfi), atau device_id.
         final db = await store.database;
         await db.update(
           'account_state',
@@ -619,7 +604,6 @@ void main() {
           checkedAt: clock.now(),
         );
 
-        // Error API tidak memajukan cursor.
         api.handler = (_, _, _) async =>
             throw TestFixtures.serverUnavailable503;
         await expectLater(
@@ -631,7 +615,6 @@ void main() {
           'evt-1',
         );
 
-        // Dua pemanggilan bersamaan (overlap) hanya memicu 1 request & aman meski izin notifikasi ditolak.
         api.calls.clear();
         final gate = Completer<ApiResponse>();
         api.handler = (_, _, _) => gate.future;

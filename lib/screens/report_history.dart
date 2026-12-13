@@ -1,8 +1,5 @@
 import 'package:flutter/material.dart';
 
-// ==========================================
-// 1. MODEL DATA LAPORAN & ENUM STATUS
-// ==========================================
 enum StatusLaporan { draft, menungguSinyal, gagalKirim, terkirim }
 
 class LaporanModel {
@@ -23,9 +20,6 @@ class LaporanModel {
   });
 }
 
-// ==========================================
-// 2. STATEFUL WIDGET UTAMA
-// ==========================================
 class RiwayatLaporanPage extends StatefulWidget {
   const RiwayatLaporanPage({super.key});
 
@@ -34,7 +28,6 @@ class RiwayatLaporanPage extends StatefulWidget {
 }
 
 class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
-  // 10 Data Dummy Sesuai Initial State
   late List<LaporanModel> dummyReports;
   String selectedFilter = 'Semua';
 
@@ -125,27 +118,36 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
     ];
   }
 
-  // --- GETTER SINKRONISASI STATISTIK SECARA OTOMATIS ---
-  int get countDraft => dummyReports.where((e) => e.status == StatusLaporan.draft).length;
-  int get countMenunggu => dummyReports.where((e) => e.status == StatusLaporan.menungguSinyal).length;
-  int get countGagal => dummyReports.where((e) => e.status == StatusLaporan.gagalKirim).length;
-  int get countTerkirim => dummyReports.where((e) => e.status == StatusLaporan.terkirim).length;
+  int get countDraft =>
+      dummyReports.where((e) => e.status == StatusLaporan.draft).length;
+  int get countMenunggu => dummyReports
+      .where((e) => e.status == StatusLaporan.menungguSinyal)
+      .length;
+  int get countGagal =>
+      dummyReports.where((e) => e.status == StatusLaporan.gagalKirim).length;
+  int get countTerkirim =>
+      dummyReports.where((e) => e.status == StatusLaporan.terkirim).length;
 
   List<LaporanModel> get filteredReports {
     if (selectedFilter == 'Draft') {
-      return dummyReports.where((e) => e.status == StatusLaporan.draft).toList();
+      return dummyReports
+          .where((e) => e.status == StatusLaporan.draft)
+          .toList();
     } else if (selectedFilter == 'Menunggu') {
-      return dummyReports.where((e) => e.status == StatusLaporan.menungguSinyal).toList();
+      return dummyReports
+          .where((e) => e.status == StatusLaporan.menungguSinyal)
+          .toList();
     } else if (selectedFilter == 'Gagal') {
-      return dummyReports.where((e) => e.status == StatusLaporan.gagalKirim).toList();
+      return dummyReports
+          .where((e) => e.status == StatusLaporan.gagalKirim)
+          .toList();
     }
     return dummyReports;
   }
 
-  // --- LOGIKA AKSI WORKFLOW & VALIDASI ATURAN PRD FR-07 ---
   void handleHapusLaporan(LaporanModel item) {
-    // Validasi Sesuai PRD: Menunggu Sinyal & Terkirim TIDAK BISA dihapus
-    if (item.status == StatusLaporan.menungguSinyal || item.status == StatusLaporan.terkirim) {
+    if (item.status == StatusLaporan.menungguSinyal ||
+        item.status == StatusLaporan.terkirim) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Row(
@@ -153,25 +155,33 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
               Icon(Icons.error_outline, color: Colors.white, size: 20),
               SizedBox(width: 8),
               Expanded(
-                child: Text('Gagal: Laporan yang sedang antre/dikirim tidak dapat dihapus'),
+                child: Text(
+                  'Gagal: Laporan yang sedang antre/dikirim tidak dapat dihapus',
+                ),
               ),
             ],
           ),
           backgroundColor: const Color(0xFFDC2626),
           behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
       );
       return;
     }
 
-    // Jika Draft atau Gagal Kirim -> Dialog Konfirmasi Hapus
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Hapus Laporan?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        content: Text('Apakah Anda yakin ingin menghapus "${item.judul}" dari penyimpanan lokal?'),
+        title: const Text(
+          'Hapus Laporan?',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+        ),
+        content: Text(
+          'Apakah Anda yakin ingin menghapus "${item.judul}" dari penyimpanan lokal?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -181,7 +191,9 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFDC2626),
               elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
             onPressed: () {
               Navigator.pop(ctx);
@@ -192,18 +204,30 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
                 SnackBar(
                   content: const Row(
                     children: [
-                      Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
+                      Icon(
+                        Icons.check_circle_outline,
+                        color: Colors.white,
+                        size: 20,
+                      ),
                       SizedBox(width: 8),
                       Text('Laporan berhasil dihapus'),
                     ],
                   ),
                   backgroundColor: const Color(0xFF16A34A),
                   behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
               );
             },
-            child: const Text('Hapus', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            child: const Text(
+              'Hapus',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
         ],
       ),
@@ -230,9 +254,6 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
     );
   }
 
-  // ==========================================
-  // 3. WIDGET _buildSummaryCounter
-  // ==========================================
   Widget _buildSummaryCounter() {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -253,11 +274,19 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
         children: [
           _buildCounterItem('$countDraft', 'DRAFT', const Color(0xFF334155)),
           _buildDivider(),
-          _buildCounterItem('$countMenunggu', 'MENUNGGU', const Color(0xFFD97706)),
+          _buildCounterItem(
+            '$countMenunggu',
+            'MENUNGGU',
+            const Color(0xFFD97706),
+          ),
           _buildDivider(),
           _buildCounterItem('$countGagal', 'GAGAL', const Color(0xFFDC2626)),
           _buildDivider(),
-          _buildCounterItem('$countTerkirim', 'TERKIRIM', const Color(0xFF16A34A)),
+          _buildCounterItem(
+            '$countTerkirim',
+            'TERKIRIM',
+            const Color(0xFF16A34A),
+          ),
         ],
       ),
     );
@@ -298,9 +327,6 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
     );
   }
 
-  // ==========================================
-  // 4. WIDGET _buildReportCard
-  // ==========================================
   Widget _buildReportCard(LaporanModel report) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -320,11 +346,9 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
         padding: const EdgeInsets.all(12),
         child: Column(
           children: [
-            // Bagian Atas: Thumbnail, Detail Laporan, dan Badge Status
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Thumbnail Gambar dengan Icon Status Kecil di Sudut
                 Stack(
                   children: [
                     Container(
@@ -334,7 +358,11 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
                         color: const Color(0xFFE2E8F0),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Icon(Icons.image, color: Color(0xFF94A3B8), size: 28),
+                      child: const Icon(
+                        Icons.image,
+                        color: Color(0xFF94A3B8),
+                        size: 28,
+                      ),
                     ),
                     Positioned(
                       bottom: 2,
@@ -345,7 +373,10 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
                           color: Colors.white,
                           shape: BoxShape.circle,
                           boxShadow: [
-                            BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 2),
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.1),
+                              blurRadius: 2,
+                            ),
                           ],
                         ),
                         child: _getSmallStatusIcon(report.status),
@@ -354,7 +385,7 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
                   ],
                 ),
                 const SizedBox(width: 12),
-                // Judul, Koordinat, dan Waktu
+
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -372,12 +403,19 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
                       const SizedBox(height: 4),
                       Row(
                         children: [
-                          const Icon(Icons.location_on_outlined, size: 13, color: Color(0xFF64748B)),
+                          const Icon(
+                            Icons.location_on_outlined,
+                            size: 13,
+                            color: Color(0xFF64748B),
+                          ),
                           const SizedBox(width: 3),
                           Expanded(
                             child: Text(
                               report.lokasi,
-                              style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF64748B),
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -387,11 +425,18 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
                       const SizedBox(height: 2),
                       Row(
                         children: [
-                          const Icon(Icons.access_time, size: 13, color: Color(0xFF94A3B8)),
+                          const Icon(
+                            Icons.access_time,
+                            size: 13,
+                            color: Color(0xFF94A3B8),
+                          ),
                           const SizedBox(width: 3),
                           Text(
                             report.waktu,
-                            style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF94A3B8),
+                            ),
                           ),
                         ],
                       ),
@@ -399,18 +444,17 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                // Badge Status
+
                 _buildStatusBadge(report.status),
               ],
             ),
             const SizedBox(height: 10),
             const Divider(height: 1, color: Color(0xFFF1F5F9)),
             const SizedBox(height: 8),
-            // Bagian Bawah: Keterangan Status & Tombol Aksi Sesuai Role PRD
+
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Keterangan / Sub-info
                 Expanded(
                   child: Text(
                     report.keterangan ?? '',
@@ -423,7 +467,7 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                // Action Buttons
+
                 _buildActionButtons(report),
               ],
             ),
@@ -433,7 +477,6 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
     );
   }
 
-  // --- HELPER COMPONENT UNTUK STATUS & TOMBOL AKSI ---
   Widget _getSmallStatusIcon(StatusLaporan status) {
     switch (status) {
       case StatusLaporan.draft:
@@ -441,7 +484,11 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
       case StatusLaporan.menungguSinyal:
         return const Icon(Icons.sync, size: 13, color: Color(0xFFD97706));
       case StatusLaporan.gagalKirim:
-        return const Icon(Icons.priority_high, size: 13, color: Color(0xFFDC2626));
+        return const Icon(
+          Icons.priority_high,
+          size: 13,
+          color: Color(0xFFDC2626),
+        );
       case StatusLaporan.terkirim:
         return const Icon(Icons.check, size: 13, color: Color(0xFF16A34A));
     }
@@ -496,7 +543,11 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
       ),
       child: Text(
         text,
-        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: textColor),
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: textColor,
+        ),
       ),
     );
   }
@@ -510,42 +561,71 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
             OutlinedButton.icon(
               onPressed: () {},
               icon: const Icon(Icons.edit, size: 13, color: Color(0xFF1E3A8A)),
-              label: const Text('Edit', style: TextStyle(fontSize: 11, color: Color(0xFF1E3A8A))),
+              label: const Text(
+                'Edit',
+                style: TextStyle(fontSize: 11, color: Color(0xFF1E3A8A)),
+              ),
               style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 side: const BorderSide(color: Color(0xFFBFDBFE)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
               ),
             ),
             const SizedBox(width: 6),
             OutlinedButton.icon(
               onPressed: () => handleHapusLaporan(report),
-              icon: const Icon(Icons.delete_outline, size: 13, color: Color(0xFFDC2626)),
-              label: const Text('Hapus', style: TextStyle(fontSize: 11, color: Color(0xFFDC2626))),
+              icon: const Icon(
+                Icons.delete_outline,
+                size: 13,
+                color: Color(0xFFDC2626),
+              ),
+              label: const Text(
+                'Hapus',
+                style: TextStyle(fontSize: 11, color: Color(0xFFDC2626)),
+              ),
               style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 side: const BorderSide(color: Color(0xFFFECACA)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
               ),
             ),
           ],
         );
       case StatusLaporan.menungguSinyal:
         return OutlinedButton.icon(
-          onPressed: () => handleHapusLaporan(report), // Memicu SnackBar Error Validasi PRD
-          icon: const Icon(Icons.lock_outline, size: 13, color: Color(0xFF94A3B8)),
-          label: const Text('Hapus', style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
+          onPressed: () => handleHapusLaporan(report),
+          icon: const Icon(
+            Icons.lock_outline,
+            size: 13,
+            color: Color(0xFF94A3B8),
+          ),
+          label: const Text(
+            'Hapus',
+            style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+          ),
           style: OutlinedButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             minimumSize: Size.zero,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             side: const BorderSide(color: Color(0xFFE2E8F0)),
             backgroundColor: const Color(0xFFF8FAFC),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+            ),
           ),
         );
       case StatusLaporan.gagalKirim:
@@ -555,27 +635,47 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
             ElevatedButton.icon(
               onPressed: () => handleKirimUlang(report),
               icon: const Icon(Icons.refresh, size: 13, color: Colors.white),
-              label: const Text('Kirim Ulang', style: TextStyle(fontSize: 11, color: Colors.white)),
+              label: const Text(
+                'Kirim Ulang',
+                style: TextStyle(fontSize: 11, color: Colors.white),
+              ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF1E3A8A),
                 elevation: 0,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
               ),
             ),
             const SizedBox(width: 6),
             OutlinedButton.icon(
               onPressed: () => handleHapusLaporan(report),
-              icon: const Icon(Icons.delete_outline, size: 13, color: Color(0xFFDC2626)),
-              label: const Text('Hapus', style: TextStyle(fontSize: 11, color: Color(0xFFDC2626))),
+              icon: const Icon(
+                Icons.delete_outline,
+                size: 13,
+                color: Color(0xFFDC2626),
+              ),
+              label: const Text(
+                'Hapus',
+                style: TextStyle(fontSize: 11, color: Color(0xFFDC2626)),
+              ),
               style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 side: const BorderSide(color: Color(0xFFFECACA)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
               ),
             ),
           ],
@@ -583,23 +683,29 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
       case StatusLaporan.terkirim:
         return OutlinedButton.icon(
           onPressed: () {},
-          icon: const Icon(Icons.visibility_outlined, size: 13, color: Color(0xFF334155)),
-          label: const Text('Detail', style: TextStyle(fontSize: 11, color: Color(0xFF334155))),
+          icon: const Icon(
+            Icons.visibility_outlined,
+            size: 13,
+            color: Color(0xFF334155),
+          ),
+          label: const Text(
+            'Detail',
+            style: TextStyle(fontSize: 11, color: Color(0xFF334155)),
+          ),
           style: OutlinedButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             minimumSize: Size.zero,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             side: const BorderSide(color: Color(0xFFE2E8F0)),
             backgroundColor: const Color(0xFFF8FAFC),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+            ),
           ),
         );
     }
   }
 
-  // ==========================================
-  // 5. ROOT BUILD METHOD (HEADER & LISTVIEW)
-  // ==========================================
   @override
   Widget build(BuildContext context) {
     final listToShow = filteredReports;
@@ -613,28 +719,61 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
           children: [
             Row(
               children: [
-                const Text('ASPAL', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: Colors.white)),
+                const Text(
+                  'ASPAL',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 18,
+                    color: Colors.white,
+                  ),
+                ),
                 const SizedBox(width: 6),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(color: const Color(0xFF0D9488), borderRadius: BorderRadius.circular(4)),
-                  child: const Text('SIPIL', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.white)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0D9488),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: const Text(
+                    'SIPIL',
+                    style: TextStyle(
+                      fontSize: 9,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
                 ),
               ],
             ),
-            const Text('Budi Santoso', style: TextStyle(fontSize: 12, color: Color(0xFFBFDBFE))),
+            const Text(
+              'Budi Santoso',
+              style: TextStyle(fontSize: 12, color: Color(0xFFBFDBFE)),
+            ),
           ],
         ),
         actions: [
           Container(
             margin: const EdgeInsets.symmetric(vertical: 12),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(16)),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(16),
+            ),
             child: const Row(
               children: [
                 Icon(Icons.wifi, size: 14, color: Color(0xFF86EFAC)),
                 SizedBox(width: 4),
-                Text('Online', style: TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold)),
+                Text(
+                  'Online',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
               ],
             ),
           ),
@@ -649,10 +788,8 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
       ),
       body: Column(
         children: [
-          // 1. Ringkasan Counter Statistik Reaktif
           _buildSummaryCounter(),
 
-          // 2. Bar Judul Riwayat Laporan + Total Counter Badge
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: Row(
@@ -660,21 +797,34 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
               children: [
                 const Text(
                   'Riwayat Laporan',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF0F172A),
+                  ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(12)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   child: Text(
                     'Total ${dummyReports.length} Laporan',
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF1E3A8A)),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF1E3A8A),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
 
-          // 3. Filter Chip Tabs
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -691,11 +841,13 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
             ),
           ),
 
-          // 4. Daftar Kartu Laporan
           Expanded(
             child: listToShow.isEmpty
                 ? const Center(
-                    child: Text('Tidak ada laporan di kategori ini', style: TextStyle(color: Colors.grey)),
+                    child: Text(
+                      'Tidak ada laporan di kategori ini',
+                      style: TextStyle(color: Colors.grey),
+                    ),
                   )
                 : ListView.builder(
                     itemCount: listToShow.length,
@@ -728,7 +880,11 @@ class _RiwayatLaporanPageState extends State<RiwayatLaporanPage> {
         decoration: BoxDecoration(
           color: isSelected ? const Color(0xFF1E3A8A) : Colors.white,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: isSelected ? const Color(0xFF1E3A8A) : const Color(0xFFE2E8F0)),
+          border: Border.all(
+            color: isSelected
+                ? const Color(0xFF1E3A8A)
+                : const Color(0xFFE2E8F0),
+          ),
         ),
         child: Text(
           '$label $countText',

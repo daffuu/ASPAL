@@ -9,7 +9,6 @@ import '../domain/models/road_condition.dart';
 import 'timeline_file_cleanup.dart';
 import 'timeline_mapper.dart';
 
-/// Batas cache publik per akun sesuai KEPUTUSAN_TEKNIS_ASPAL.md.
 const int kMaxCachedFeedPosts = 100;
 const int kMaxCachedFeedImageBytes = 100000000;
 
@@ -95,8 +94,6 @@ class FeedLocalDataSource {
     return rows.isEmpty ? null : feedPostFromRow(rows.single);
   }
 
-  /// Fallback lokal dari tabel `reports` milik pengguna aktif saat laporan TERKIRIM
-  /// dibuka offline tetapi belum ada di cache `feed_posts` (FR-19).
   Future<FeedPost?> getOwnedReportPostByServerId(
     String ownerUserId,
     String serverReportId, {
@@ -198,9 +195,6 @@ class FeedLocalDataSource {
     await discardUnreferencedTimelineFiles(db, removedPaths);
   }
 
-  /// Menyelaraskan cache tindak lanjut untuk satu laporan dengan daftar otoritatif
-  /// server: menghapus baris cache/TERKIRIM yang sudah dihapus di server sambil
-  /// mempertahankan seluruh tindak lanjut lokal yang belum terkirim.
   Future<void> reconcileCachedFollowups(
     String ownerUserId,
     String serverReportId,
@@ -297,7 +291,7 @@ class FeedLocalDataSource {
         where: 'cache_owner_user_id = ? AND followup_id = ?',
         whereArgs: [ownerUserId, item.followupId],
       );
-      // Jangan timpa transaksi lokal milik sendiri (cached_at == null).
+
       if (existing.isNotEmpty && existing.single['cached_at'] == null) {
         continue;
       }
@@ -408,7 +402,6 @@ class FeedLocalDataSource {
       ),
     );
 
-    // 1. Batas jumlah laporan cache: buang tertua lebih dari maxPosts.
     while (ordered.length > maxPosts) {
       final oldest = ordered.removeLast();
       evictedPaths.addAll(
@@ -421,7 +414,6 @@ class FeedLocalDataSource {
       );
     }
 
-    // 2. Batas ukuran gambar cache (100 MB): hitung file unik cache milik akun.
     while (ordered.isNotEmpty) {
       final totalBytes = await _cachedImageBytes(tx, ownerUserId);
       if (totalBytes <= maxImageBytes) break;

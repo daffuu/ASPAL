@@ -78,19 +78,12 @@ class ReportRepositoryImpl
     final userId = await _userId();
     if (reportId == null) {
       await _create(content, SyncStatus.menungguSinyal);
-    } else if (!await _local.update(
-      userId,
-      reportId,
-      content,
-      queue: true,
-    )) {
+    } else if (!await _local.update(userId, reportId, content, queue: true)) {
       throw StateError("Laporan terkunci atau tidak tersedia untuk akun ini.");
     }
     try {
       await sync?.trigger(userId);
-    } catch (_) {
-      // Laporan tetap aman tersimpan di antrean lokal walau pemicu sync gagal.
-    }
+    } catch (_) {}
   }
 
   Future<Report> _create(ReportContent content, SyncStatus status) async {

@@ -4,10 +4,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'local_notification_gateway.dart';
 import 'notification_service.dart';
 
-/// Implementasi [NotificationService] untuk notifikasi lokal Android ASPAL.
-///
-/// Menjaga agar kegagalan inisialisasi atau penolakan izin tidak pernah
-/// memicu crash atau memblokir alur aplikasi maupun sinkronisasi.
 class LocalNotificationService implements NotificationService {
   LocalNotificationService({
     LocalNotificationGateway? gateway,
@@ -69,9 +65,7 @@ class LocalNotificationService implements NotificationService {
       if (payload != null && payload.isNotEmpty) {
         _tapCallback?.call(payload);
       }
-    } catch (_) {
-      // Abaikan kegagalan membaca launch details agar inisialisasi tidak gagal.
-    }
+    } catch (_) {}
   }
 
   Future<bool> _initializeInternal() async {
@@ -164,9 +158,7 @@ class LocalNotificationService implements NotificationService {
     try {
       final prefs = await _preferencesProvider();
       await prefs.setBool(permissionRequestedKey, true);
-    } catch (_) {
-      // Abaikan kegagalan persistence flag agar permintaan izin tidak crash.
-    }
+    } catch (_) {}
   }
 
   @override
@@ -226,9 +218,7 @@ class LocalNotificationService implements NotificationService {
     if (!_isAndroidPlatform() || !_initialized) return;
     try {
       await _gateway.cancel(id);
-    } catch (_) {
-      // Tidak boleh melempar error ke caller sinkronisasi.
-    }
+    } catch (_) {}
   }
 
   @override
@@ -236,8 +226,6 @@ class LocalNotificationService implements NotificationService {
     if (!_isAndroidPlatform() || !_initialized) return;
     try {
       await _gateway.cancelAll();
-    } catch (_) {
-      // Tidak boleh melempar error ke caller sinkronisasi.
-    }
+    } catch (_) {}
   }
 }

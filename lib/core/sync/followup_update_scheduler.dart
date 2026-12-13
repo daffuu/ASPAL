@@ -2,8 +2,6 @@ import 'dart:async';
 
 import '../contracts/contracts.dart';
 
-/// Penjadwal pemeriksaan pembaruan tindak lanjut (FR-28).
-/// Menginjeksi [UpdateCheckPort] tanpa mengimpor implementasi fitur Daffa.
 class FollowupUpdateScheduler {
   FollowupUpdateScheduler({
     required this._updateCheckPort,
@@ -20,7 +18,6 @@ class FollowupUpdateScheduler {
   Future<int>? _inFlight;
   Timer? _periodicTimer;
 
-  /// Menjalankan timer periodik di foreground (tiap 15 menit) dan cek awal.
   void start() {
     _periodicTimer ??= Timer.periodic(interval, (_) {
       unawaited(runCheck());
@@ -33,8 +30,6 @@ class FollowupUpdateScheduler {
     _periodicTimer = null;
   }
 
-  /// Menjalankan pemeriksaan sekali (saat aplikasi dibuka atau dipicu worker),
-  /// dengan guard single-flight dan isolasi error agar tidak crash.
   Future<int> runCheck() {
     final existing = _inFlight;
     if (existing != null) return existing;

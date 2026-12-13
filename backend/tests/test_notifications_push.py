@@ -163,7 +163,7 @@ def test_register_device_update_fid_and_multi_device(push_env):
     token_a = user_a["access_token"]
     user_a_id = user_a["user"]["user_id"]
 
-    # Rejects arbitrary user_id field in body (identity strictly from token).
+
     rejected = client.put(
         "/api/v1/me/devices",
         headers=_auth(token_a),
@@ -176,7 +176,7 @@ def test_register_device_update_fid_and_multi_device(push_env):
     )
     assert rejected.status_code == 422
 
-    # Register first device.
+
     r1 = client.put(
         "/api/v1/me/devices",
         headers=_auth(token_a),
@@ -186,7 +186,7 @@ def test_register_device_update_fid_and_multi_device(push_env):
     assert r1.json()["user_id"] == user_a_id
     assert r1.json()["is_active"] is True
 
-    # Update FID on the same device_id.
+
     r1_upd = client.put(
         "/api/v1/me/devices",
         headers=_auth(token_a),
@@ -195,7 +195,7 @@ def test_register_device_update_fid_and_multi_device(push_env):
     assert r1_upd.status_code == 200
     assert r1_upd.json()["firebase_installation_id"] == "fid-a1-new"
 
-    # Register second device on the same account.
+
     r2 = client.put(
         "/api/v1/me/devices",
         headers=_auth(token_a),
@@ -219,7 +219,7 @@ def test_account_switch_logout_and_password_revocation(push_env):
     user_a_login2 = _login_user(client, "a@aspal.id")
     user_b = _register_user(client, "User B", "b@aspal.id")
 
-    # User A registers dev-1 (session 1) and dev-2 (session 2).
+
     assert (
         client.put(
             "/api/v1/me/devices",
@@ -237,13 +237,13 @@ def test_account_switch_logout_and_password_revocation(push_env):
         == 200
     )
 
-    # User B cannot delete User A's device.
+
     assert (
         client.delete("/api/v1/me/devices/dev-1", headers=_auth(user_b["access_token"])).status_code
         == 403
     )
 
-    # User B logs in on the same device (dev-1 / fid-shared) -> single active owner becomes User B.
+
     assert (
         client.put(
             "/api/v1/me/devices",
@@ -258,7 +258,7 @@ def test_account_switch_logout_and_password_revocation(push_env):
         assert d1.user_id == user_b["user"]["user_id"]
         assert d1.is_active is True
 
-    # Even if reinstall creates new device_id dev-1b with same FID, old device row is replaced.
+
     assert (
         client.put(
             "/api/v1/me/devices",
@@ -272,14 +272,14 @@ def test_account_switch_logout_and_password_revocation(push_env):
         d1b = db.get(UserDeviceTable, "dev-1b")
         assert d1b is not None and d1b.user_id == user_b["user"]["user_id"]
 
-    # Logout User B revokes session & deactivates dev-1b automatically.
+
     assert client.post("/api/v1/auth/logout", headers=_auth(user_b["access_token"])).status_code == 200
     with SessionFactory() as db:
         d1b = db.get(UserDeviceTable, "dev-1b")
         assert d1b is not None and d1b.is_active is False
 
-    # User A changes password from session 1 -> session 2 (dev-2) is revoked & deactivated,
-    # while a device on session 1 stays active.
+
+
     assert (
         client.put(
             "/api/v1/me/devices",
@@ -300,7 +300,7 @@ def test_account_switch_logout_and_password_revocation(push_env):
         assert db.get(UserDeviceTable, "dev-a-main").is_active is True
         assert db.get(UserDeviceTable, "dev-2").is_active is False
 
-    # Explicit DELETE /me/devices/{id} deactivates owner's device and returns 404 for missing id.
+
     del_resp = client.delete("/api/v1/me/devices/dev-a-main", headers=_auth(user_a["access_token"]))
     assert del_resp.status_code == 200
     assert del_resp.json()["is_active"] is False
@@ -319,7 +319,7 @@ def test_followup_triggers_outbox_for_owner_not_self_and_is_idempotent(push_env,
     actor = _register_user(client, "Pelapor Lain", "actor@aspal.id")
     owner_id = owner["user"]["user_id"]
 
-    # Owner has 2 active devices; actor has 1 active device.
+
     client.put(
         "/api/v1/me/devices",
         headers=_auth(owner["access_token"]),
@@ -338,7 +338,7 @@ def test_followup_triggers_outbox_for_owner_not_self_and_is_idempotent(push_env,
 
     report_id = _seed_report(SessionFactory, owner_id)
 
-    # 1. Self-followup by owner must NOT create FollowupEvent or NotificationOutbox.
+
     self_payload = {
         "followup_id": str(uuid4()),
         "road_condition": "MASIH_RUSAK",
@@ -354,7 +354,7 @@ def test_followup_triggers_outbox_for_owner_not_self_and_is_idempotent(push_env,
         assert db.scalars(select(FollowupEventTable)).all() == []
         assert db.scalars(select(NotificationOutboxTable)).all() == []
 
-    # 2. Followup by another user creates 1 event + 2 outbox entries (for owner's 2 devices).
+
     fu_uuid = str(uuid4())
     actor_payload = {
         "followup_id": fu_uuid,
@@ -369,7 +369,7 @@ def test_followup_triggers_outbox_for_owner_not_self_and_is_idempotent(push_env,
     assert r1.status_code == 201
     server_followup_id = r1.json()["server_followup_id"]
 
-    # 3. Idempotent retry with exact same followup_id and payload must NOT create duplicate event/outbox.
+
     r_retry = client.post(
         f"/api/v1/reports/{report_id}/followups",
         headers=_auth(actor["access_token"]),
@@ -387,7 +387,7 @@ def test_followup_triggers_outbox_for_owner_not_self_and_is_idempotent(push_env,
         assert all(o.recipient_user_id == owner_id for o in outbox)
         assert all(o.event_id == events[0].event_id for o in outbox)
 
-    # 4. Dispatch with mocked firebase_admin.messaging.send.
+
     sent_messages: list[messaging.Message] = []
 
     def fake_send(msg: messaging.Message, app=None):
@@ -404,13 +404,13 @@ def test_followup_triggers_outbox_for_owner_not_self_and_is_idempotent(push_env,
     assert len(sent_messages) == 2
     assert {m.fid for m in sent_messages} == {"fid-owner-1", "fid-owner-2"}
     for msg in sent_messages:
-        assert msg.notification is None  # Data-only message for deterministic deduplication.
+        assert msg.notification is None
         assert msg.data["type"] == "report_update"
         assert msg.data["server_report_id"] == report_id
         assert msg.data["server_followup_id"] == server_followup_id
         assert msg.data["event_id"]
         assert msg.data["title"] == "Tindak Lanjut Baru"
-        # Lock-screen privacy: actor display name and note/address are NOT leaked in body.
+
         assert "Pelapor Lain" not in msg.data["body"]
         assert "Jl. Mawar" not in msg.data["body"]
         assert "Sedang Diperbaiki" in msg.data["body"]
@@ -429,7 +429,7 @@ def test_fcm_disabled_or_missing_credentials_does_not_fail_transaction(push_env,
     )
     report_id = _seed_report(SessionFactory, owner["user"]["user_id"])
 
-    # Missing credentials file does not crash or fail followup transaction.
+
     missing_cred_service = FcmPushService(
         enabled=True,
         credentials_path=tmp_path / "does-not-exist.json",
@@ -445,7 +445,7 @@ def test_fcm_disabled_or_missing_credentials_does_not_fail_transaction(push_env,
     assert res_missing.ok is False
     assert res_missing.error_code == "FCM_CREDENTIALS_UNAVAILABLE"
 
-    # Disabled FCM still persists followup and followup_event for polling fallback.
+
     monkeypatch.setattr(settings, "fcm_enabled", False)
     r = client.post(
         f"/api/v1/reports/{report_id}/followups",
@@ -500,7 +500,7 @@ def test_outbox_retry_backoff_invalid_fid_and_concurrent_lock(push_env, monkeypa
     monkeypatch.setattr(service, "_ensure_app", lambda: object())
     monkeypatch.setattr(messaging, "send", fake_send)
 
-    # First batch: dev-bad fails permanently & deactivates device; dev-retry fails transiently & schedules backoff.
+
     clock.current = datetime.now(UTC)
     assert process_outbox_batch(SessionFactory, service, worker_id="w-1", now_fn=clock.now) == 2
 
@@ -516,11 +516,11 @@ def test_outbox_retry_backoff_invalid_fid_and_concurrent_lock(push_env, monkeypa
         assert retry_row.next_attempt_at.replace(tzinfo=UTC) == clock.now() + timedelta(seconds=10)
         original_event_id = retry_row.event_id
 
-    # Before backoff expires, worker processes nothing.
+
     clock.advance(seconds=5)
     assert process_outbox_batch(SessionFactory, service, worker_id="w-2", now_fn=clock.now) == 0
 
-    # Simulate another worker holding an active lease -> worker w-2 skips it.
+
     with SessionFactory() as db:
         row = db.scalar(select(NotificationOutboxTable).where(NotificationOutboxTable.device_id == "dev-retry"))
         row.status = "PROCESSING"
@@ -531,7 +531,7 @@ def test_outbox_retry_backoff_invalid_fid_and_concurrent_lock(push_env, monkeypa
     clock.advance(seconds=10)
     assert process_outbox_batch(SessionFactory, service, worker_id="w-2", now_fn=clock.now) == 0
 
-    # Once lease expires, worker w-2 recovers it and sends with the exact same event_id.
+
     clock.advance(seconds=40)
     assert process_outbox_batch(SessionFactory, service, worker_id="w-2", now_fn=clock.now) == 1
 
@@ -547,7 +547,7 @@ def test_outbox_retry_backoff_invalid_fid_and_concurrent_lock(push_env, monkeypa
 
 
 def test_push_env_db_guard_rejects_non_test_database():
-    # P2-05: Refuse non-sqlite databases unless name starts with "aspal_test_".
+
     with pytest.raises(AssertionError):
         _create_push_test_engine("mysql+pymysql://user:pass@127.0.0.1:3306/aspal")
 
@@ -559,7 +559,7 @@ def test_push_env_db_guard_rejects_non_test_database():
 
 
 def test_register_device_blocks_hijack_and_preserves_legitimate_switches(push_env):
-    # P2-01: Active device owned by another user with different FID cannot be hijacked.
+
     client = push_env["client"]
     SessionFactory = push_env["SessionFactory"]
 
@@ -585,7 +585,7 @@ def test_register_device_blocks_hijack_and_preserves_legitimate_switches(push_en
         == 200
     )
 
-    # Hijack attempt using User B's existing FID or an attacker FID must fail with 403.
+
     for attacker_fid in ("fid-b", "fid-attacker-new"):
         hijack = client.put(
             "/api/v1/me/devices",
@@ -599,14 +599,14 @@ def test_register_device_blocks_hijack_and_preserves_legitimate_switches(push_en
             == "Tidak diizinkan mengambil alih perangkat aktif milik pengguna lain."
         )
 
-    # Neither User A's device nor User B's device was altered or deleted.
+
     with SessionFactory() as db:
         dev_a = db.get(UserDeviceTable, "dev-a")
         dev_b = db.get(UserDeviceTable, "dev-b")
         assert dev_a is not None and dev_a.user_id == user_a_id and dev_a.firebase_installation_id == "fid-a" and dev_a.is_active is True
         assert dev_b is not None and dev_b.user_id == user_b_id and dev_b.firebase_installation_id == "fid-b" and dev_b.is_active is True
 
-    # Legitimate shared-phone account switch (same FID) still works.
+
     shared_switch = client.put(
         "/api/v1/me/devices",
         headers=_auth(user_b["access_token"]),
@@ -615,7 +615,7 @@ def test_register_device_blocks_hijack_and_preserves_legitimate_switches(push_en
     assert shared_switch.status_code == 200
     assert shared_switch.json()["user_id"] == user_b_id
 
-    # Deactivating dev-a allows another account to claim dev-a with a new FID.
+
     assert client.delete("/api/v1/me/devices/dev-a", headers=_auth(user_b["access_token"])).status_code == 200
     reclaim = client.put(
         "/api/v1/me/devices",
@@ -629,7 +629,7 @@ def test_register_device_blocks_hijack_and_preserves_legitimate_switches(push_en
 
 
 def test_register_device_retries_integrity_error_and_bounds_retries(push_env, monkeypatch):
-    # P2-02: Concurrent IntegrityError on device_id or FID rolls back and retries cleanly to 200.
+
     client = push_env["client"]
     SessionFactory = push_env["SessionFactory"]
 
@@ -671,7 +671,7 @@ def test_register_device_retries_integrity_error_and_bounds_retries(push_env, mo
     assert resp1.json()["device_id"] == "dev-race-1"
     assert state["calls"] == 2
 
-    # Concurrent race on same FID with different device_id.
+
     state["calls"] = 0
 
     def commit_with_race_on_fid(self):
@@ -709,7 +709,7 @@ def test_register_device_retries_integrity_error_and_bounds_retries(push_env, mo
         assert db.get(UserDeviceTable, "dev-race-old") is None
         assert db.get(UserDeviceTable, "dev-race-new") is not None
 
-    # Bounded retry: persistent IntegrityError stops after 1 initial + 2 retries = 3 attempts.
+
     attempts = {"count": 0}
 
     def always_fail_commit(self):
@@ -733,7 +733,7 @@ def test_register_device_retries_integrity_error_and_bounds_retries(push_env, mo
 
 
 def test_expired_and_revoked_sessions_stop_fcm_enqueue_and_dispatch(push_env, monkeypatch):
-    # P2-08: Expired (>30d), revoked, or missing sessions stop enqueue & dispatch; sessionless works.
+
     client = push_env["client"]
     SessionFactory = push_env["SessionFactory"]
     clock = push_env["clock"]
@@ -745,7 +745,7 @@ def test_expired_and_revoked_sessions_stop_fcm_enqueue_and_dispatch(push_env, mo
     actor = _register_user(client, "Actor", "exp-actor@aspal.id")
     owner_id = owner_s1["user"]["user_id"]
 
-    # Register devices across sessions.
+
     for tok, dev_id, fid in [
         (owner_s1["access_token"], "dev-expired", "fid-expired"),
         (owner_s2["access_token"], "dev-revoked", "fid-revoked"),
@@ -800,7 +800,7 @@ def test_expired_and_revoked_sessions_stop_fcm_enqueue_and_dispatch(push_env, mo
     )
     assert r.status_code == 201
 
-    # Enqueue skipped expired/revoked/missing sessions and deactivated those devices.
+
     with SessionFactory() as db:
         outbox_rows = db.scalars(select(NotificationOutboxTable)).all()
         assert {o.device_id for o in outbox_rows} == {"dev-valid", "dev-sessionless"}
@@ -812,7 +812,7 @@ def test_expired_and_revoked_sessions_stop_fcm_enqueue_and_dispatch(push_env, mo
             d_miss = db.get(UserDeviceTable, "dev-missing-ses")
             assert d_miss is not None and d_miss.is_active is False and d_miss.session_id is None
 
-    # Now expire dev-valid's session BEFORE the worker dispatches the already-enqueued outbox row.
+
     clock.current = datetime.now(UTC) + timedelta(days=31)
     sent_fids: list[str] = []
 

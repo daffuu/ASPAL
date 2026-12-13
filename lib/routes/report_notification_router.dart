@@ -161,9 +161,7 @@ class ReportNotificationRouter extends NavigatorObserver {
           source: 'fcm_foreground',
         );
         if (!isNew || generation != _generation) return;
-      } catch (_) {
-        // Tetap tampilkan SnackBar bila dedup lokal gagal dibaca.
-      }
+      } catch (_) {}
     }
 
     final bodyText =

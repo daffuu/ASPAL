@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../utils/validators.dart';
 
-// Dialog email menjaga susunan layar login utama tetap.
 class LoginFormDialog extends StatefulWidget {
   const LoginFormDialog({super.key});
 

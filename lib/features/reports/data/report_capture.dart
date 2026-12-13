@@ -31,10 +31,8 @@ class CapturedPhoto {
 
   final Uint8List bytes;
 
-  /// Nilai awal `gps_source` (`camera`, `exif`, atau `manual`).
   final String source;
 
-  /// Nilai `photo_source` (`camera` atau `gallery`).
   final String photoSource;
 
   final CaptureLocation? location;
@@ -57,8 +55,6 @@ class ReportCapture {
 
   static Future<XFile?> _pick(ImageSource source) {
     if (source == ImageSource.gallery) {
-      // Ambil foto galeri asli tanpa maxWidth/maxHeight/imageQuality agar
-      // metadata EXIF GPS tidak dibuang oleh scaler platform sebelum dibaca.
       return ImagePicker().pickImage(source: source, requestFullMetadata: true);
     }
     return ImagePicker().pickImage(
@@ -98,8 +94,6 @@ class ReportCapture {
     );
   }
 
-  /// Mengambil lokasi perangkat terkini secara aman untuk opsi ambil ulang GPS
-  /// kamera maupun alternatif GPS terkini pada foto galeri.
   Future<({CaptureLocation? location, String? warning})>
   captureCurrentLocation() async {
     try {
@@ -145,8 +139,6 @@ class ReportCapture {
       );
     }
 
-    // Foto galeri: baca metadata EXIF GPS dari byte asli SEBELUM resize/kompresi.
-    // Jangan mengakses GPS perangkat secara otomatis pada saat memilih dari galeri.
     ExifGpsResult exif;
     try {
       exif = readExif(rawBytes);

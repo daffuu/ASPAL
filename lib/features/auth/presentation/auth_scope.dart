@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 
 import 'controllers/auth_controller.dart';
 
-/// InheritedNotifier untuk membagikan `AuthController` ke seluruh pohon widget.
 class AuthScope extends InheritedNotifier<AuthController> {
   const AuthScope({
     super.key,

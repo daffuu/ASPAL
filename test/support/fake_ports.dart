@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:aspal/core/contracts/contracts.dart';
 
-/// Clock injectable agar pengujian backoff/lease tidak menunggu waktu nyata.
 class FakeClock {
   FakeClock([DateTime? initial])
     : _now = (initial ?? DateTime.utc(2026, 12, 11, 12, 0, 0)).toUtc();

@@ -39,11 +39,6 @@ import 'data/timeline_watermark_store.dart';
 import 'domain/repositories/followup_repository.dart';
 import 'domain/repositories/timeline_repository.dart';
 
-/// Titik wiring tunggal Modul 4 (Daffa) untuk integrator:
-/// - Daftarkan `migrateV3` pada `AppDatabase` setelah `migrateV2` (Hasyfi).
-/// - Pasang `followupQuotaItems` ke `ReportsModule(..., followups: followupQuotaItems)`.
-/// - Daftarkan `queueAdapter` ke Sync Engine, `accountDataAdapter` ke Auth/Logout,
-///   dan `updateChecker` ke scheduler periodik.
 class TimelineModule {
   TimelineModule({
     required AppDatabase database,

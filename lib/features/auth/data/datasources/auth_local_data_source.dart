@@ -34,7 +34,7 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
   @override
   Future<void> saveSession(AuthSession session) async {
     await _secureStorage.saveAuthSession(session);
-    // Simpan juga cache profil non-sensitif ke SharedPreferences
+
     await _profileCache.saveProfile(session.toUser());
   }
 

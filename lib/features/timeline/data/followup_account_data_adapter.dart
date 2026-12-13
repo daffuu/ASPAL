@@ -3,8 +3,6 @@ import 'feed_local_data_source.dart';
 import 'followup_local_data_source.dart';
 import 'timeline_watermark_store.dart';
 
-/// Adapter cleanup dan hitung antrean akun milik Modul 4 (Daffa).
-/// Memenuhi kontrak P0 (`AccountDataPort`) sekaligus gateway Auth (`AccountLocalDataGateway`).
 class FollowupAccountDataAdapter
     implements AccountDataPort, AccountLocalDataGateway {
   const FollowupAccountDataAdapter({

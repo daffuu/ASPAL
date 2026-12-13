@@ -35,7 +35,6 @@ from app.modules.auth.security import (
 
 
 class AuthService:
-    """Service bisnis autentikasi dan manajemen akun ASPAL (B5-B)."""
 
     def __init__(self, *, now_fn: Callable[[], datetime] = utc_now) -> None:
         self._now_fn = now_fn
@@ -166,7 +165,7 @@ class AuthService:
                 detail={"code": "INVALID_TOKEN", "message": "Akun pengguna tidak ditemukan."},
             )
 
-        # Rotasi refresh token; batas absolut 30 hari sejak login awal tidak diperpanjang.
+
         new_raw_refresh = generate_refresh_token()
         new_refresh_hash = hash_refresh_token(new_raw_refresh)
         updated = (
@@ -283,7 +282,7 @@ class AuthService:
         user.password_hash = hash_password(payload.new_password)
         user.updated_at = now
 
-        # Cabut sesi perangkat lain milik akun ini demi keamanan setelah ubah kata sandi.
+
         (
             db.query(UserSessionTable)
             .filter(

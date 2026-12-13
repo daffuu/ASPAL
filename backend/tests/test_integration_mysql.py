@@ -1,4 +1,3 @@
-"""Run against an isolated database already migrated by Alembic."""
 import io
 import json
 from datetime import datetime

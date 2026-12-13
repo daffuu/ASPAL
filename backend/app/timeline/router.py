@@ -1,5 +1,3 @@
-"""B5-D timeline (read) and followup/history/update (write) routes."""
-
 from __future__ import annotations
 
 import hashlib
@@ -75,7 +73,6 @@ def _iso_utc(dt: datetime) -> str:
 
 
 def _next_synced_at() -> datetime:
-    """Kembalikan waktu penerimaan server UTC monotonik (resolusi mikrodetik)."""
     global _last_synced_us
     now_us = int(datetime.now(UTC).timestamp() * 1_000_000)
     with _event_lock:
@@ -155,7 +152,7 @@ def _serialize_report_card(
         "category": report.category,
         "severity": report.severity,
         "description": report.description,
-        # Schema P0 ReportTable belum memuat kolom region_name; kembalikan null hingga ditambah integrator.
+
         "region_name": None,
         "latitude": report.latitude,
         "longitude": report.longitude,
@@ -235,7 +232,7 @@ def _payload_fingerprint(
     return hashlib.sha256(canonical + b"\0" + content).hexdigest()
 
 
-# ---------- B5-D-read (Checkpoint Baca) ----------
+
 
 
 @router.get("/reports", response_model=Page[ReportCard])
@@ -409,7 +406,7 @@ def get_public_media(
     )
 
 
-# ---------- B5-D-write (Checkpoint Tulis) ----------
+
 
 
 @router.post("/reports/{report_id}/followups", status_code=201, response_model=FollowupReceipt)
@@ -526,7 +523,7 @@ def create_followup(
                 )
         db.flush()
         _recalculate_road_condition(db, parent)
-        # Catat event notifikasi hanya bila tindak lanjut berasal dari pengguna lain.
+
         if parent.user_id != user.user_id:
             event_id = _next_event_id(now)
             db.add(

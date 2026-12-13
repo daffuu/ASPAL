@@ -4,8 +4,6 @@ import 'package:aspal/features/timeline/data/timeline_migration_v3.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:uuid/uuid.dart';
 
-/// Salinan persis schema `migration_v2.dart` milik Hasyfi (branch `hasyfi`)
-/// untuk pengujian upgrade v1 -> v2 -> v3 sebelum PR integrasi digabung.
 Future<void> hasyfiSchemaMigrateV2(Database db) async {
   await db.execute(
     'CREATE TABLE app_state (id INTEGER PRIMARY KEY CHECK(id=1), device_id TEXT NOT NULL)',

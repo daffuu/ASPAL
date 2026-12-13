@@ -42,7 +42,7 @@ Future<void> recoverRetention(
           whereArgs: args,
         );
       });
-      // Only unlink after both the receipt and the thumbnail path have committed.
+
       await db.transaction((tx) async {
         final current = await tx.query(
           'reports',
@@ -69,7 +69,6 @@ Future<void> recoverRetention(
         );
       });
     } on Exception {
-      // Preserve the source path for another cleanup on the next history read.
       continue;
     }
   }

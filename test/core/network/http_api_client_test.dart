@@ -221,14 +221,12 @@ void main() {
     final subA = service.reachabilityChanges.listen(eventsA.add);
     final subB = service.reachabilityChanges.listen(eventsB.add);
 
-    // Satu perubahan konektivitas hanya memicu tepat 1 probe /health meski ada 2 subscriber.
     fakeConn.emit([ConnectivityResult.wifi]);
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(probeCount, 1);
     expect(eventsA, [true]);
     expect(eventsB, [true]);
 
-    // Probe ke-2 lambat lalu jaringan terputus -> hasil basi true HARUS dibuang.
     fakeConn.emit([ConnectivityResult.mobile]);
     await Future<void>.delayed(const Duration(milliseconds: 10));
     expect(probeCount, 2);
@@ -270,7 +268,6 @@ void main() {
     expect(session.refreshCalls, 1);
     expect(httpCalls, 1);
 
-    // Jika token null dan refresh gagal sementara -> NO_NETWORK tanpa mengirim request tanpa auth.
     final offlineSession = _NullThenRefreshedSessionPort(
       refreshOutcome: RefreshOutcome.transientError,
     );

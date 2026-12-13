@@ -193,7 +193,6 @@ void main() {
           ),
         ]);
 
-        // Integrasi ke CompositeAccountLocalDataGateway milik modul Auth Zaki.
         final composite = CompositeAccountLocalDataGateway([
           MockAccountLocalDataGateway(
             initialUnsentCounts: {TestFixtures.userAId: 2},
@@ -212,7 +211,6 @@ void main() {
         expect(await photoA.exists(), isFalse);
         expect(await thumbA.exists(), isFalse);
 
-        // Data dan cache akun B tidak tersentuh.
         expect(await accountAdapter.countUnsent(TestFixtures.userBId), 1);
         expect((await feed.listPosts(TestFixtures.userBId)).length, 1);
         expect(await photoB.exists(), isTrue);
@@ -266,7 +264,7 @@ void main() {
       expect(failedB.single.clientUuid, 'fu-b-2');
 
       expect((await historyAdapter.getDetail('fu-b-1'))?.clientUuid, 'fu-b-1');
-      // Akun B tidak boleh membaca detail milik Akun A.
+
       expect(await historyAdapter.getDetail('fu-a-secret'), isNull);
 
       await session.signOut();

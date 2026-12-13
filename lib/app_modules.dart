@@ -21,22 +21,16 @@ import 'features/auth/auth_module.dart';
 import 'features/reports/reports_module.dart';
 import 'features/timeline/timeline_module.dart';
 
-/// Base URL server ASPAL dikonfigurasi lewat `--dart-define=API_BASE_URL=...`.
-/// Default loopback `http://127.0.0.1:8000` cocok untuk perangkat USB dengan
-/// `adb reverse tcp:8000 tcp:8000`; emulator memakai `http://10.0.2.2:8000`.
 const String kApiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
   defaultValue: 'http://127.0.0.1:8000',
 );
 
-/// Mode mock eksplisit hanya untuk dev/test (`--dart-define=ASPAL_USE_MOCK=true`).
-/// Mode produksi/nyata tidak pernah otomatis beralih ke mock.
 const bool kUseMockBackend = bool.fromEnvironment(
   'ASPAL_USE_MOCK',
   defaultValue: false,
 );
 
-/// Proxy [SessionPort] untuk memutus siklus dependensi `HttpApiClient` <-> `AuthModule`.
 class _DeferredSessionPort implements SessionPort {
   @override
   Future<SessionSnapshot?> currentSession() =>
@@ -57,7 +51,6 @@ class _DeferredSessionPort implements SessionPort {
   Future<void> signOut() => AuthModule.sessionPort.signOut();
 }
 
-/// Proxy [SyncPort] untuk memutus siklus dependensi `AuthModule`/`ReportsModule`/`TimelineModule` <-> `SyncEngine`.
 class _DeferredSyncPort implements SyncPort {
   SyncPort? target;
 
@@ -82,7 +75,6 @@ class _DeferredSyncPort implements SyncPort {
       target?.queueStateChanges ?? const Stream<QueueState>.empty();
 }
 
-/// Container wiring tunggal seluruh modul produksi ASPAL (P0 + Integrasi Final).
 class AppModules {
   AppModules._();
 
@@ -95,8 +87,6 @@ class AppModules {
   static const String _foregroundPortName = 'aspal_foreground_ui_alive';
   static ReceivePort? _foregroundPort;
 
-  /// Menandai isolate UI foreground sedang aktif agar WorkManager dalam proses
-  /// Android yang sama tidak membuka koneksi SQLite paralel dan memicu deadlock.
   static void markForegroundActive() {
     if (kIsWeb) return;
     _foregroundPort?.close();
@@ -106,7 +96,6 @@ class AppModules {
     _foregroundPort = port;
   }
 
-  /// Melepas penanda foreground saat aplikasi berpindah ke latar belakang/ditutup.
   static void markForegroundInactive() {
     if (kIsWeb) return;
     IsolateNameServer.removePortNameMapping(_foregroundPortName);
@@ -164,8 +153,7 @@ class AppModules {
 
     _apiBaseUrl = (baseUrl ?? kApiBaseUrl).trim();
     _useMockMode = useMock ?? kUseMockBackend;
-    // Isolate background WorkManager harus memakai koneksi SQLite terpisah
-    // (`singleInstance: false`) agar transaksi COMMIT tidak bentrok dengan isolate UI utama.
+
     _database = forBackground
         ? AppDatabase(singleInstance: false)
         : AppDatabase.instance;
@@ -198,7 +186,6 @@ class AppModules {
       onRequestFid: onRequestFid,
     );
 
-    // Inisialisasi AuthModule dengan ApiClient nyata (kecuali ASPAL_USE_MOCK=true eksplisit).
     AuthModule.init(
       apiClient: _useMockMode ? null : apiClient,
       useMockRemote: _useMockMode,
@@ -234,7 +221,6 @@ class AppModules {
       mediaBaseUrl: apiClient.originBaseUrl,
     );
 
-    // Daftarkan kedua AccountDataPort (Laporan + Tindak Lanjut/Timeline + Dedup Notifikasi) tanpa duplikasi.
     if (supportsMobileLocalStorage) {
       AuthModule.accountDataPort.clearPorts();
       AuthModule.accountDataPort.registerPort(reports.gateway);
@@ -279,7 +265,6 @@ class AppModules {
     }
   }
 
-  /// Membaca `device_id` persisten dari tabel `app_state` SQLite v2 (audit).
   static Future<String?> readDeviceId() async {
     try {
       final db = await _database.database;
@@ -296,23 +281,15 @@ class AppModules {
     }
   }
 
-  /// Membatalkan tugas latar belakang WorkManager dan notifikasi lokal (dipanggil saat logout).
   static Future<void> cancelBackgroundTasks() async {
     if (!_initialized) return;
     unawaited(notifications.cancelAll());
     if (!supportsWorkManager) return;
     try {
       await backgroundWorker.cancelAll();
-    } catch (_) {
-      // Jangan gagalkan logout bila WorkManager tidak tersedia.
-    }
+    } catch (_) {}
   }
 
-  /// Entry point isolate WorkManager untuk sinkronisasi latar belakang & cek update FR-28.
-  ///
-  /// Dijaga single-flight agar tugas periodik (`aspal_periodic_sync`) dan one-off
-  /// (`aspal_oneoff_sync`) yang tumpang tindih tidak menimpa atau menutup koneksi
-  /// database milik satu sama lain, serta memastikan notifikasi batch FR-16 terkirim.
   static Future<void> runBackgroundWork() {
     if (isForegroundActive) {
       return Future<void>.value();
@@ -351,15 +328,11 @@ class AppModules {
       try {
         await bgSyncEngine.trigger(session.userId);
         await bgSyncOrchestrator.drainNotifications();
-      } catch (_) {
-        // Isolasi error antar tugas latar belakang (M3-E).
-      }
+      } catch (_) {}
 
       try {
         await bgFollowupScheduler.runCheck();
-      } catch (_) {
-        // Isolasi error pemeriksaan tindak lanjut.
-      }
+      } catch (_) {}
     } finally {
       _backgroundUserId = null;
       _initialized = false;
@@ -379,13 +352,11 @@ class AppModules {
   }
 }
 
-/// Getter kompatibilitas mundur bagi layar/layanan yang mengimpor top-level `reportsModule`.
 ReportsModule get reportsModule {
   AppModules.ensureInitialized();
   return AppModules.reports;
 }
 
-/// Getter kompatibilitas mundur bagi layanan notifikasi global.
 NotificationService get notificationService {
   AppModules.ensureInitialized();
   return AppModules.notifications;

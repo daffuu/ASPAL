@@ -6,14 +6,8 @@ import '../theme/app_theme.dart';
 import '../widgets/severity.dart';
 import '../widgets/status_badge.dart';
 
-// ============================================================
-// KONSTANTA
-// ============================================================
 const List<String> _kCategories = ['Lubang', 'Retak', 'Amblas', 'Genangan'];
 
-// ============================================================
-// HALAMAN UTAMA: RIWAYAT LAPORAN (FR-13, FR-14, FR-16)
-// ============================================================
 class MergedRiwayatScreen extends StatefulWidget {
   const MergedRiwayatScreen({super.key});
 
@@ -26,7 +20,6 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
 
   List<Report> get _reports => ReportRepository.reports;
 
-  // --- GETTER STATISTIK (FR-16) ---
   int get _countDraft =>
       _reports.where((e) => e.status == ReportStatus.draft).length;
   int get _countMenunggu =>
@@ -36,13 +29,10 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
   int get _countTerkirim =>
       _reports.where((e) => e.status == ReportStatus.terkirim).length;
 
-  // --- FILTER (FR-14) ---
   List<Report> get _filteredReports {
     switch (_selectedFilter) {
       case 'Draft':
-        return _reports
-            .where((e) => e.status == ReportStatus.draft)
-            .toList();
+        return _reports.where((e) => e.status == ReportStatus.draft).toList();
       case 'Menunggu':
         return _reports
             .where((e) => e.status == ReportStatus.menungguSinyal)
@@ -60,9 +50,7 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
     }
   }
 
-  // --- HAPUS LAPORAN (FR-07) ---
   void _handleHapus(Report report) {
-    // Validasi: menunggu sinyal / mengirim / terkirim TIDAK BISA dihapus
     if (!report.status.canDelete) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -71,15 +59,15 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
               Icon(Icons.lock_outline, color: Colors.white, size: 18),
               SizedBox(width: 8),
               Expanded(
-                child: Text(
-                    'Laporan dengan status ini tidak dapat dihapus'),
+                child: Text('Laporan dengan status ini tidak dapat dihapus'),
               ),
             ],
           ),
           backgroundColor: AppColors.danger,
           behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
       );
       return;
@@ -99,8 +87,10 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child:
-                const Text('Batal', style: TextStyle(color: AppColors.textMuted)),
+            child: const Text(
+              'Batal',
+              style: TextStyle(color: AppColors.textMuted),
+            ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -108,13 +98,13 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
               foregroundColor: Colors.white,
               elevation: 0,
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8)),
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
             onPressed: () {
               Navigator.pop(ctx);
               setState(() {
-                ReportRepository.reports
-                    .removeWhere((e) => e.id == report.id);
+                ReportRepository.reports.removeWhere((e) => e.id == report.id);
               });
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
@@ -122,25 +112,29 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
                   backgroundColor: AppColors.success,
                   behavior: SnackBarBehavior.floating,
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10)),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
               );
             },
-            child: const Text('Hapus',
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            child: const Text(
+              'Hapus',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
           ),
         ],
       ),
     );
   }
 
-  // --- KIRIM ULANG (FR-10) ---
   void _handleKirimUlang(Report report) {
     final i = _reports.indexWhere((e) => e.id == report.id);
     if (i == -1) return;
     setState(() {
-      ReportRepository.reports[i] =
-          report.copyWith(status: ReportStatus.menungguSinyal, retryCount: 0);
+      ReportRepository.reports[i] = report.copyWith(
+        status: ReportStatus.menungguSinyal,
+        retryCount: 0,
+      );
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -158,48 +152,36 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
     );
   }
 
-  // --- BUKA DETAIL (FR-15) ---
   Future<void> _openDetail(Report report) async {
     await Navigator.push<void>(
       context,
-      MaterialPageRoute(
-        builder: (_) => DetailScreen(report: report),
-      ),
+      MaterialPageRoute(builder: (_) => DetailScreen(report: report)),
     );
-    if (mounted) setState(() {}); // refresh setelah kembali
+    if (mounted) setState(() {});
   }
 
-  // ==========================================
-  // BUILD
-  // ==========================================
   @override
   Widget build(BuildContext context) {
     final reports = _filteredReports;
 
     return Column(
       children: [
-        // Summary counters
         _buildSummaryCounter(),
-        // Filter chips (FR-14)
+
         SizedBox(
           height: 44,
           child: ListView(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             scrollDirection: Axis.horizontal,
-            children: [
-              'Semua',
-              'Draft',
-              'Menunggu',
-              'Gagal',
-              'Terkirim',
-            ].map((filter) {
+            children: ['Semua', 'Draft', 'Menunggu', 'Gagal', 'Terkirim'].map((
+              filter,
+            ) {
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: ChoiceChip(
                   label: Text(filter),
                   selected: _selectedFilter == filter,
-                  onSelected: (_) =>
-                      setState(() => _selectedFilter = filter),
+                  onSelected: (_) => setState(() => _selectedFilter = filter),
                   selectedColor: const Color(0xFFDBEAFE),
                   labelStyle: TextStyle(
                     color: _selectedFilter == filter
@@ -220,20 +202,25 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
           ),
         ),
         const SizedBox(height: 8),
-        // Report list
+
         Expanded(
           child: reports.isEmpty
               ? Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.inbox_outlined,
-                          size: 48, color: AppColors.textMuted.withValues(alpha: 0.4)),
+                      Icon(
+                        Icons.inbox_outlined,
+                        size: 48,
+                        color: AppColors.textMuted.withValues(alpha: 0.4),
+                      ),
                       const SizedBox(height: 12),
                       const Text(
                         'Belum ada laporan pada kategori ini',
                         style: TextStyle(
-                            color: AppColors.textMuted, fontSize: 14),
+                          color: AppColors.textMuted,
+                          fontSize: 14,
+                        ),
                       ),
                     ],
                   ),
@@ -249,9 +236,6 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
     );
   }
 
-  // ==========================================
-  // SUMMARY COUNTER (FR-16)
-  // ==========================================
   Widget _buildSummaryCounter() {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -272,35 +256,35 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           _CounterItem(
-              count: '$_countDraft',
-              label: 'DRAFT',
-              color: const Color(0xFF475569)),
+            count: '$_countDraft',
+            label: 'DRAFT',
+            color: const Color(0xFF475569),
+          ),
           _divider(),
           _CounterItem(
-              count: '$_countMenunggu',
-              label: 'MENUNGGU',
-              color: const Color(0xFFD97706)),
+            count: '$_countMenunggu',
+            label: 'MENUNGGU',
+            color: const Color(0xFFD97706),
+          ),
           _divider(),
           _CounterItem(
-              count: '$_countGagal',
-              label: 'GAGAL',
-              color: AppColors.danger),
+            count: '$_countGagal',
+            label: 'GAGAL',
+            color: AppColors.danger,
+          ),
           _divider(),
           _CounterItem(
-              count: '$_countTerkirim',
-              label: 'TERKIRIM',
-              color: AppColors.success),
+            count: '$_countTerkirim',
+            label: 'TERKIRIM',
+            color: AppColors.success,
+          ),
         ],
       ),
     );
   }
 
-  Widget _divider() =>
-      Container(height: 32, width: 1, color: AppColors.border);
+  Widget _divider() => Container(height: 32, width: 1, color: AppColors.border);
 
-  // ==========================================
-  // REPORT CARD
-  // ==========================================
   Widget _buildReportCard(Report report) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
@@ -318,11 +302,9 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
             ),
             child: Column(
               children: [
-                // Top row: thumbnail + info + badge
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Thumbnail
                     Stack(
                       children: [
                         Container(
@@ -339,13 +321,17 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
                                     report.imageUrl,
                                     fit: BoxFit.cover,
                                     errorBuilder: (_, _, _) => const Icon(
-                                        Icons.image,
-                                        color: AppColors.textMuted,
-                                        size: 24),
+                                      Icons.image,
+                                      color: AppColors.textMuted,
+                                      size: 24,
+                                    ),
                                   ),
                                 )
-                              : const Icon(Icons.image,
-                                  color: AppColors.textMuted, size: 24),
+                              : const Icon(
+                                  Icons.image,
+                                  color: AppColors.textMuted,
+                                  size: 24,
+                                ),
                         ),
                         Positioned(
                           bottom: 1,
@@ -357,8 +343,9 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
                               shape: BoxShape.circle,
                               boxShadow: [
                                 BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.1),
-                                    blurRadius: 2),
+                                  color: Colors.black.withValues(alpha: 0.1),
+                                  blurRadius: 2,
+                                ),
                               ],
                             ),
                             child: _statusIcon(report.status),
@@ -367,7 +354,7 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
                       ],
                     ),
                     const SizedBox(width: 12),
-                    // Title, coords, time
+
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -385,15 +372,19 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
                           const SizedBox(height: 3),
                           Row(
                             children: [
-                              const Icon(Icons.location_on_outlined,
-                                  size: 12, color: AppColors.textMuted),
+                              const Icon(
+                                Icons.location_on_outlined,
+                                size: 12,
+                                color: AppColors.textMuted,
+                              ),
                               const SizedBox(width: 3),
                               Expanded(
                                 child: Text(
                                   report.coordinates,
                                   style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.textMuted),
+                                    fontSize: 11,
+                                    color: AppColors.textMuted,
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -403,15 +394,18 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
                           const SizedBox(height: 2),
                           Row(
                             children: [
-                              const Icon(Icons.access_time,
-                                  size: 12,
-                                  color: AppColors.textMuted),
+                              const Icon(
+                                Icons.access_time,
+                                size: 12,
+                                color: AppColors.textMuted,
+                              ),
                               const SizedBox(width: 3),
                               Text(
                                 report.time,
                                 style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.textMuted),
+                                  fontSize: 11,
+                                  color: AppColors.textMuted,
+                                ),
                               ),
                             ],
                           ),
@@ -425,11 +419,10 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
                 const SizedBox(height: 8),
                 const Divider(height: 1, color: AppColors.border),
                 const SizedBox(height: 8),
-                // Bottom row: info + actions
+
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    // Sub info
                     Expanded(
                       child: Text(
                         _getSubInfo(report),
@@ -442,7 +435,7 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    // Action buttons
+
                     _buildActions(report),
                   ],
                 ),
@@ -454,19 +447,33 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
     );
   }
 
-  // --- HELPERS ---
   Widget _statusIcon(ReportStatus status) {
     return switch (status) {
-      ReportStatus.draft =>
-        const Icon(Icons.edit_note, size: 12, color: Color(0xFF475569)),
-      ReportStatus.menungguSinyal =>
-        const Icon(Icons.sync, size: 12, color: Color(0xFFD97706)),
-      ReportStatus.mengirim =>
-        const Icon(Icons.cloud_upload, size: 12, color: Color(0xFF1E40AF)),
-      ReportStatus.gagalTerkirim =>
-        const Icon(Icons.priority_high, size: 12, color: Color(0xFFDC2626)),
-      ReportStatus.terkirim =>
-        const Icon(Icons.check, size: 12, color: Color(0xFF16A34A)),
+      ReportStatus.draft => const Icon(
+        Icons.edit_note,
+        size: 12,
+        color: Color(0xFF475569),
+      ),
+      ReportStatus.menungguSinyal => const Icon(
+        Icons.sync,
+        size: 12,
+        color: Color(0xFFD97706),
+      ),
+      ReportStatus.mengirim => const Icon(
+        Icons.cloud_upload,
+        size: 12,
+        color: Color(0xFF1E40AF),
+      ),
+      ReportStatus.gagalTerkirim => const Icon(
+        Icons.priority_high,
+        size: 12,
+        color: Color(0xFFDC2626),
+      ),
+      ReportStatus.terkirim => const Icon(
+        Icons.check,
+        size: 12,
+        color: Color(0xFF16A34A),
+      ),
     };
   }
 
@@ -476,7 +483,8 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
       ReportStatus.menungguSinyal => 'Dalam antrean sinkronisasi',
       ReportStatus.mengirim => 'Sedang mengirim...',
       ReportStatus.gagalTerkirim =>
-        report.lastErrorMessage ?? 'Gagal setelah ${report.retryCount}x percobaan',
+        report.lastErrorMessage ??
+            'Gagal setelah ${report.retryCount}x percobaan',
       ReportStatus.terkirim => 'Berhasil tersinkron ke server',
     };
   }
@@ -527,10 +535,12 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: const Text(
-                    'Laporan dikunci selama proses sinkronisasi'),
+                  'Laporan dikunci selama proses sinkronisasi',
+                ),
                 behavior: SnackBarBehavior.floating,
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
             );
           },
@@ -569,9 +579,6 @@ class _MergedRiwayatScreenState extends State<MergedRiwayatScreen> {
   }
 }
 
-// ==========================================
-// COUNTER ITEM WIDGET
-// ==========================================
 class _CounterItem extends StatelessWidget {
   const _CounterItem({
     required this.count,
@@ -611,9 +618,6 @@ class _CounterItem extends StatelessWidget {
   }
 }
 
-// ==========================================
-// ACTION CHIP BUTTON
-// ==========================================
 class _ActionChip extends StatelessWidget {
   const _ActionChip({
     required this.icon,
@@ -656,9 +660,6 @@ class _ActionChip extends StatelessWidget {
   }
 }
 
-// ============================================================
-// LAYAR 2: DETAIL LAPORAN (FR-15)
-// ============================================================
 class DetailScreen extends StatefulWidget {
   const DetailScreen({super.key, required this.report});
   final Report report;
@@ -688,7 +689,6 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   Future<void> _openEdit() async {
-    // FR-06: validasi sebelum form dibuka
     if (!_report.status.canEdit) {
       _showSnack(
         'Laporan dengan status "${_report.status.label}" tidak bisa diedit.',
@@ -701,9 +701,7 @@ class _DetailScreenState extends State<DetailScreen> {
 
     final result = await Navigator.push<Report>(
       context,
-      MaterialPageRoute(
-        builder: (_) => EditReportScreen(report: _report),
-      ),
+      MaterialPageRoute(builder: (_) => EditReportScreen(report: _report)),
     );
     if (!mounted || result == null) return;
 
@@ -735,7 +733,6 @@ class _DetailScreenState extends State<DetailScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // Status banner
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -753,7 +750,9 @@ class _DetailScreenState extends State<DetailScreen> {
                     child: Text(
                       r.lastErrorMessage!,
                       style: const TextStyle(
-                          fontSize: 11, color: AppColors.danger),
+                        fontSize: 11,
+                        color: AppColors.danger,
+                      ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -764,7 +763,6 @@ class _DetailScreenState extends State<DetailScreen> {
           ),
           const SizedBox(height: 16),
 
-          // Info grid
           Row(
             children: [
               Expanded(
@@ -806,7 +804,6 @@ class _DetailScreenState extends State<DetailScreen> {
           ),
           const SizedBox(height: 16),
 
-          // Koordinat
           _InfoTile(
             label: 'Koordinat',
             value: r.coordinates,
@@ -814,13 +811,11 @@ class _DetailScreenState extends State<DetailScreen> {
           ),
           const SizedBox(height: 16),
 
-          // Deskripsi
           if (r.notes.isNotEmpty) ...[
             const _SectionLabel('Deskripsi'),
             Container(
               width: double.infinity,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
                 color: AppColors.surface,
                 borderRadius: BorderRadius.circular(10),
@@ -829,23 +824,29 @@ class _DetailScreenState extends State<DetailScreen> {
               child: Text(
                 r.notes,
                 style: const TextStyle(
-                    fontSize: 14, height: 1.5, color: AppColors.text),
+                  fontSize: 14,
+                  height: 1.5,
+                  color: AppColors.text,
+                ),
               ),
             ),
           ],
           const SizedBox(height: 24),
 
-          // Edit button
           FilledButton.icon(
             style: FilledButton.styleFrom(
-              backgroundColor:
-                  canEdit ? AppColors.primary : AppColors.textMuted,
+              backgroundColor: canEdit
+                  ? AppColors.primary
+                  : AppColors.textMuted,
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 16),
-              textStyle:
-                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+              textStyle: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+              ),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
             icon: Icon(canEdit ? Icons.edit : Icons.lock_outline, size: 18),
             label: Text(canEdit ? 'Edit Laporan' : 'Tidak Dapat Diedit'),
@@ -857,25 +858,22 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   Color _statusBannerBg(ReportStatus s) => switch (s) {
-        ReportStatus.draft => AppColors.surfaceDim,
-        ReportStatus.menungguSinyal => AppColors.warningBg,
-        ReportStatus.mengirim => const Color(0xFFDBEAFE),
-        ReportStatus.gagalTerkirim => AppColors.dangerBg,
-        ReportStatus.terkirim => AppColors.successBg,
-      };
+    ReportStatus.draft => AppColors.surfaceDim,
+    ReportStatus.menungguSinyal => AppColors.warningBg,
+    ReportStatus.mengirim => const Color(0xFFDBEAFE),
+    ReportStatus.gagalTerkirim => AppColors.dangerBg,
+    ReportStatus.terkirim => AppColors.successBg,
+  };
 
   Color _statusBannerBorder(ReportStatus s) => switch (s) {
-        ReportStatus.draft => AppColors.border,
-        ReportStatus.menungguSinyal => const Color(0xFFFDE68A),
-        ReportStatus.mengirim => const Color(0xFF93C5FD),
-        ReportStatus.gagalTerkirim => const Color(0xFFFECACA),
-        ReportStatus.terkirim => const Color(0xFFBBF7D0),
-      };
+    ReportStatus.draft => AppColors.border,
+    ReportStatus.menungguSinyal => const Color(0xFFFDE68A),
+    ReportStatus.mengirim => const Color(0xFF93C5FD),
+    ReportStatus.gagalTerkirim => const Color(0xFFFECACA),
+    ReportStatus.terkirim => const Color(0xFFBBF7D0),
+  };
 }
 
-// ============================================================
-// LAYAR 3: FORM EDIT (FR-06)
-// ============================================================
 class EditReportScreen extends StatefulWidget {
   const EditReportScreen({super.key, required this.report});
   final Report report;
@@ -917,10 +915,8 @@ class _EditReportScreenState extends State<EditReportScreen> {
     setState(() => _isSaving = true);
 
     try {
-      // Simulasi tulis database
       await Future.delayed(const Duration(seconds: 2));
 
-      // FR-06: Gagal Terkirim yang diedit kembali jadi Draft
       final updated = widget.report.copyWith(
         type: _category,
         severity: _severity,
@@ -930,9 +926,7 @@ class _EditReportScreenState extends State<EditReportScreen> {
         lastErrorMessage: null,
       );
 
-      // Update di repository
-      final i =
-          ReportRepository.reports.indexWhere((r) => r.id == updated.id);
+      final i = ReportRepository.reports.indexWhere((r) => r.id == updated.id);
       if (i != -1) {
         ReportRepository.reports[i] = updated;
       }
@@ -947,8 +941,9 @@ class _EditReportScreenState extends State<EditReportScreen> {
           content: const Text('Gagal menyimpan perubahan. Coba lagi.'),
           backgroundColor: AppColors.danger,
           behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
       );
     }
@@ -964,11 +959,13 @@ class _EditReportScreenState extends State<EditReportScreen> {
           context: context,
           builder: (ctx) => AlertDialog(
             shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16)),
-            title: const Text('Buang perubahan?',
-                style: TextStyle(fontWeight: FontWeight.w700)),
-            content:
-                const Text('Data yang belum disimpan akan hilang.'),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: const Text(
+              'Buang perubahan?',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            content: const Text('Data yang belum disimpan akan hilang.'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
@@ -976,8 +973,10 @@ class _EditReportScreenState extends State<EditReportScreen> {
               ),
               TextButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Buang',
-                    style: TextStyle(color: AppColors.danger)),
+                child: const Text(
+                  'Buang',
+                  style: TextStyle(color: AppColors.danger),
+                ),
               ),
             ],
           ),
@@ -1001,7 +1000,6 @@ class _EditReportScreenState extends State<EditReportScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              // Locked info
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -1022,8 +1020,7 @@ class _EditReportScreenState extends State<EditReportScreen> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    _lockedRow(
-                        Icons.place_outlined, widget.report.coordinates),
+                    _lockedRow(Icons.place_outlined, widget.report.coordinates),
                     const SizedBox(height: 4),
                     _lockedRow(Icons.schedule, widget.report.time),
                   ],
@@ -1031,7 +1028,6 @@ class _EditReportScreenState extends State<EditReportScreen> {
               ),
               const SizedBox(height: 20),
 
-              // Category dropdown
               DropdownButtonFormField<String>(
                 initialValue: _category,
                 decoration: _inputDecoration('Kategori'),
@@ -1045,7 +1041,6 @@ class _EditReportScreenState extends State<EditReportScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Severity dropdown
               DropdownButtonFormField<int>(
                 initialValue: _severity,
                 decoration: _inputDecoration('Keparahan'),
@@ -1062,7 +1057,6 @@ class _EditReportScreenState extends State<EditReportScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Description
               TextFormField(
                 controller: _descController,
                 enabled: !_isSaving,
@@ -1081,19 +1075,20 @@ class _EditReportScreenState extends State<EditReportScreen> {
               ),
               const SizedBox(height: 20),
 
-              // Save button
               FilledButton(
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
                   textStyle: const TextStyle(
-                      fontWeight: FontWeight.w700, fontSize: 15),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
-                onPressed:
-                    (_isDirty && !_isSaving) ? _handleSave : null,
+                onPressed: (_isDirty && !_isSaving) ? _handleSave : null,
                 child: _isSaving
                     ? const SizedBox(
                         height: 20,
@@ -1112,8 +1107,7 @@ class _EditReportScreenState extends State<EditReportScreen> {
                   child: Text(
                     'Ubah minimal satu data untuk bisa menyimpan.',
                     textAlign: TextAlign.center,
-                    style:
-                        TextStyle(color: AppColors.textMuted, fontSize: 12),
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 12),
                   ),
                 ),
             ],
@@ -1131,8 +1125,7 @@ class _EditReportScreenState extends State<EditReportScreen> {
         Expanded(
           child: Text(
             text,
-            style:
-                const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
         ),
       ],
@@ -1144,8 +1137,7 @@ class _EditReportScreenState extends State<EditReportScreen> {
       labelText: label,
       filled: true,
       fillColor: AppColors.surface,
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
         borderSide: const BorderSide(color: AppColors.border),
@@ -1166,9 +1158,6 @@ class _EditReportScreenState extends State<EditReportScreen> {
   }
 }
 
-// ============================================================
-// SHARED WIDGETS
-// ============================================================
 class _InfoTile extends StatelessWidget {
   const _InfoTile({
     required this.label,

@@ -129,7 +129,6 @@ void main() {
           findsOneWidget,
         );
 
-        // Batal logout
         await tester.tap(find.byKey(const Key('cancel-logout-btn')));
         await tester.pumpAndSettle();
 
@@ -161,22 +160,18 @@ void main() {
         expect(find.text('Login Screen Returned'), findsOneWidget);
         expect(controller.isAuthenticated, isFalse);
 
-        // Urutan ketat: pauseAndDrain HARUS terjadi sebelum cleanup reports & followups
         expect(callOrder, [
           'sync.pauseAndDrain:$userId',
           'reports.clearAccount:$userId',
           'followups.clearAccount:$userId',
         ]);
 
-        // Token & cache akun aktif dihapus
         expect(await secureStorage.readAuthSession(), isNull);
         expect(await profileCache.getProfile(), isNull);
 
-        // Data akun lain (User B) tetap aman di kedua port
         expect(await reportsDataPort.countUnsent(TestFixtures.userBId), 6);
         expect(await followupsDataPort.countUnsent(TestFixtures.userBId), 4);
 
-        // Device_ID di secure storage & SharedPreferences TIDAK ikut terhapus
         const rawSecure = FlutterSecureStorage();
         expect(
           await rawSecure.read(key: 'device_id'),
@@ -206,7 +201,6 @@ void main() {
     });
 
     test('Pergantian akun: Akun A logout -> Akun B login tidak membocorkan sesi atau profil Akun A', () async {
-      // Daftar & login Akun A
       await controller.register(
         name: 'Akun Pertama',
         email: 'pertama@aspal.id',
@@ -215,12 +209,10 @@ void main() {
       final userAId = controller.currentUser!.userId;
       reportsDataPort.unsentByUser[userAId] = 2;
 
-      // Logout Akun A
       await controller.logout();
       expect(await profileCache.getProfile(), isNull);
       expect(await local.getSession(), isNull);
 
-      // Daftar & login Akun B
       await controller.register(
         name: 'Akun Kedua',
         email: 'kedua@aspal.id',

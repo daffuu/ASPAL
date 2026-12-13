@@ -153,7 +153,7 @@ def test_invalid_and_rollback(api):
     from sqlalchemy import event
 
     def fail_asset_insert(mapper, connection, asset):
-        # Inject an invalid owner so MySQL itself rejects the FK after put().
+
         asset.owner_user_id = "missing-test-owner"
 
     event.listen(MediaAssetTable, "before_insert", fail_asset_insert)
@@ -239,22 +239,22 @@ def sqlite_api(tmp_path):
 
 
 def test_upload_rejects_unbounded_inputs_and_invalid_created_at_year(sqlite_api):
-    # P2-04: Bound description, gps_accuracy, and created_at year to prevent DB DataError 500.
+
     client = sqlite_api
     body, photo = sample()
 
-    # description > 10000 chars -> 422.
+
     over_desc = post(client, {**body, "description": "a" * 10001}, photo)
     assert over_desc.status_code == 422
     assert over_desc.json()["code"] == "INVALID_REPORT"
 
-    # gps_accuracy > 1e7 -> 422.
+
     for bad_acc in (1e7 + 1, 1e300, -0.1):
         resp = post(client, {**body, "report_id": str(uuid4()), "gps_accuracy": bad_acc}, photo)
         assert resp.status_code == 422, bad_acc
         assert resp.json()["code"] == "INVALID_REPORT"
 
-    # created_at outside [1970, 9999] UTC or UTC overflow -> 422.
+
     for bad_ts in (
         "1969-12-31T23:59:59Z",
         "0001-01-01T00:00:00Z",
@@ -265,7 +265,7 @@ def test_upload_rejects_unbounded_inputs_and_invalid_created_at_year(sqlite_api)
         assert resp.status_code == 422, bad_ts
         assert resp.json()["code"] == "INVALID_REPORT"
 
-    # Boundary valid values -> 201.
+
     valid_resp = post(
         client,
         {

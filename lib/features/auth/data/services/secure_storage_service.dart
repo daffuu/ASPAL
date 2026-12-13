@@ -2,11 +2,6 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../domain/models/auth_session.dart';
 
-/// Layanan penyimpanan aman berbasis `flutter_secure_storage`.
-///
-/// Digunakan sebagai sumber utama kebenaran (single source of truth) status autentikasi.
-/// Menyimpan token dan parameter sesi sensitif secara terenkripsi di keychain / Keystore.
-/// Password akun tidak pernah disimpan di sini maupun di penyimpanan lokal mana pun.
 class SecureStorageService {
   SecureStorageService({FlutterSecureStorage? storage})
     : _storage = storage ?? const FlutterSecureStorage();
@@ -35,7 +30,6 @@ class SecureStorageService {
     keySessionGeneration,
   ];
 
-  /// Menyimpan seluruh informasi sesi ke secure storage.
   Future<void> saveAuthSession(AuthSession session) async {
     final map = session.toStorageMap();
     for (final entry in map.entries) {
@@ -43,9 +37,6 @@ class SecureStorageService {
     }
   }
 
-  /// Membaca sesi dari secure storage.
-  ///
-  /// Mengembalikan `null` jika tidak ada token atau data sesi belum tersimpan.
   Future<AuthSession?> readAuthSession() async {
     final userId = await _storage.read(key: keyUserId);
     final accessToken = await _storage.read(key: keyAccessToken);
@@ -82,7 +73,6 @@ class SecureStorageService {
     );
   }
 
-  /// Memperbarui token access dan refresh setelah refresh berhasil.
   Future<void> updateTokens({
     required String accessToken,
     required String refreshToken,
@@ -110,29 +100,24 @@ class SecureStorageService {
     }
   }
 
-  /// Memperbarui nama profil di secure storage jika profil diubah.
   Future<void> updateDisplayName(String displayName) async {
     await _storage.write(key: keyDisplayName, value: displayName);
   }
 
-  /// Menghapus seluruh data sesi di secure storage.
   Future<void> clearAuthSession() async {
     for (final key in allSessionKeys) {
       await _storage.delete(key: key);
     }
   }
 
-  /// Helper untuk membaca token access langsung.
   Future<String?> readAccessToken() async {
     return _storage.read(key: keyAccessToken);
   }
 
-  /// Helper untuk membaca refresh token langsung.
   Future<String?> readRefreshToken() async {
     return _storage.read(key: keyRefreshToken);
   }
 
-  /// Helper untuk membaca ID pengguna langsung.
   Future<String?> readUserId() async {
     return _storage.read(key: keyUserId);
   }

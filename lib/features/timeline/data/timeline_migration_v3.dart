@@ -1,7 +1,5 @@
 import 'package:sqflite/sqflite.dart';
 
-/// SQLite migration v3 milik Modul 4 (Daffa): tabel `feed_posts` dan `followups`.
-/// Pendaftaran ke AppDatabase._migrations diatur integrator setelah v2 (Hasyfi).
 Future<void> migrateV3(Database db) async {
   await db.execute('''
     CREATE TABLE feed_posts (
@@ -94,7 +92,7 @@ Future<void> migrateV3(Database db) async {
       WHERE entity_type = 'followup' AND entity_id = OLD.followup_id;
     END
   ''');
-  // Tambah cursor event per akun pada tabel account_state yang dibuat migration v2 (Hasyfi).
+
   await db.execute(
     'ALTER TABLE account_state ADD COLUMN followup_update_cursor TEXT',
   );

@@ -1,4 +1,3 @@
-// Model untuk satu item laporan jalan.
 enum ReportStatus { draft, synced, failed }
 
 class RoadReport {

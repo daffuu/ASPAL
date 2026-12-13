@@ -26,8 +26,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   void initState() {
     super.initState();
 
-    // Inisialisasi controller input terlebih dahulu.
-    // Jangan mengakses AuthScope atau InheritedWidget di sini.
     _nameController = TextEditingController();
   }
 
@@ -35,16 +33,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
 
-    // Ambil AuthController setelah initState selesai.
-    // Aman untuk mengakses AuthScope di sini.
     _authController =
         widget.controller ??
         context.maybeAuthController ??
         AuthModule.controller;
 
-    // Isi nama pengguna hanya satu kali.
-    // Agar perubahan yang sedang diketik tidak tertimpa
-    // ketika dependency berubah.
     if (!_isInitialized) {
       final initialName = _authController.currentUser?.displayName ?? '';
 
@@ -70,8 +63,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     });
 
     try {
-      // Gunakan AuthController yang sudah diperoleh
-      // melalui didChangeDependencies().
       final success = await _authController.updateProfile(
         _nameController.text.trim(),
       );
