@@ -87,8 +87,10 @@ Backend tetap dapat berjalan normal dengan `ASPAL_FCM_ENABLED=false` (default pa
 
 ### Panduan Pengujian End-to-End Dua Akun & Dua HP Android
 
+Untuk menguji perpindahan proyek Firebase, perbarui APK dengan `install -r` dan pertahankan data aplikasi. Buka aplikasi saat online agar SDK mendaftarkan instalasi ke proyek aktif. Backend memperbarui FID untuk perangkat dan akun tersebut saat menerima `PUT /me/devices`.
+
 1. Jalankan backend Docker (`mysql`, `api`, `media_cleanup`, `notification_worker`) dan pastikan `Invoke-RestMethod http://localhost:8000/health` mengembalikan `status: ok`.
-2. Hubungkan HP A dan HP B via USB (atau jalankan masing-masing dengan `adb -s <SERIAL> reverse tcp:8000 tcp:8000`).
+2. Hubungkan HP A dan HP B via USB dan jalankan `adb -s <SERIAL> reverse tcp:8000 tcp:8000` untuk masing-masing perangkat.
 3. Build dan pasang aplikasi debug yang mengarah ke API lokal:
    ```powershell
    flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:8000/api/v1

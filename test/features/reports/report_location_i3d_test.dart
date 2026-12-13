@@ -1610,12 +1610,22 @@ void main() {
         await tester.ensureVisible(sendBtn);
         await tester.runAsync(() async {
           tester.widget<FilledButton>(sendBtn).onPressed!();
-          await Future<void>.delayed(const Duration(milliseconds: 100));
         });
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
+        final validationMessage = find.text(
+          'Lengkapi koordinat lokasi yang valid sebelum Kirim.',
+        );
+        // File I/O runs on the real clock. Pump frames until its UI result
+        // appears, keeping the deadline only as a bound for a broken form.
+        final elapsed = Stopwatch()..start();
+        while (validationMessage.evaluate().isEmpty &&
+            elapsed.elapsed < const Duration(seconds: 10)) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump(const Duration(milliseconds: 16));
+        }
         expect(
-          find.text('Lengkapi koordinat lokasi yang valid sebelum Kirim.'),
+          validationMessage,
           findsOneWidget,
         );
         expect(await tester.runAsync(repo.getReportsByUser), isEmpty);

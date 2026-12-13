@@ -395,6 +395,41 @@ void main() {
   });
 
   group('DeviceRegistrationService', () {
+    test('cold start registers the SDK FID despite a previous successful registration', () async {
+      final db = await appDb.database;
+      final user = TestFixtures.sessionUserA();
+      await db.insert('device_registration_state', {
+        'id': 1,
+        'last_registered_user_id': user.userId,
+        'last_registered_fid': 'old-project-fid',
+        'pending_sync': 0,
+      });
+      final api = _CapturingApiClient();
+      final session = FakeSessionPort(initialSession: user);
+      final connectivity = FakeConnectivityPort(initialReachable: true);
+      final fid = ValueNotifier<String?>(null);
+      final service = DeviceRegistrationService(
+        apiClient: api,
+        sessionPort: session,
+        connectivityPort: connectivity,
+        deviceIdProvider: () async => 'same-device',
+        installationIdListenable: fid,
+        openDatabase: () async => db,
+      );
+      expect(await service.syncCurrentDevice(), isFalse);
+      expect(api.requests, isEmpty);
+      fid.value = 'current-project-fid';
+      expect(await service.syncCurrentDevice(), isTrue);
+      expect((api.requests.single.$3 as Map)['firebase_installation_id'], fid.value);
+      final state = (await db.query('device_registration_state')).single;
+      expect(state['last_registered_fid'], fid.value);
+      expect(state['pending_sync'], 0);
+      await service.dispose();
+      await connectivity.dispose();
+      await session.dispose();
+      fid.dispose();
+    });
+
     test('registers on login/FID, retries after offline failure, switches account, and deactivates on logout', () async {
       final api = _CapturingApiClient();
       final session = FakeSessionPort(
