@@ -111,6 +111,7 @@ void main() {
         category: 'Retak',
         newPhoto: png,
         source: 'manual',
+        locationConfirmed: true,
         latitude: '-6.1',
         longitude: '107',
       );
@@ -157,6 +158,7 @@ void main() {
       send: true,
       category: 'Amblas',
       source: 'camera',
+      locationConfirmed: true,
       accuracy: 3,
       latitude: '90',
       longitude: '-180',
@@ -224,6 +226,7 @@ void main() {
         editing: changed,
         existingPath: changed.content.photoLocalPath,
         source: 'manual',
+        locationConfirmed: true,
         latitude: '1',
         longitude: '2',
         category: 'Retak',
@@ -384,6 +387,8 @@ void main() {
       final location = photo.location!;
       await form.save(
         source: photo.source,
+        photoSource: photo.photoSource,
+        locationConfirmed: true,
         newPhoto: photo.bytes,
         category: 'Lubang',
         latitude: location.latitude.toString(),

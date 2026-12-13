@@ -1,5 +1,41 @@
 import 'sync_status.dart';
 
+/// Nilai baku kolom `photo_source` pada SQLite & domain model laporan.
+abstract final class ReportPhotoSource {
+  static const String camera = 'camera';
+  static const String gallery = 'gallery';
+
+  static String label(String? source) => switch (source) {
+    camera => 'Kamera',
+    gallery => 'Galeri',
+    _ => 'Belum dipilih',
+  };
+}
+
+/// Nilai baku kolom `gps_source` pada SQLite & domain model laporan.
+abstract final class ReportGpsSource {
+  static const String camera = 'camera';
+  static const String exif = 'exif';
+  static const String deviceGps = 'device_gps';
+  static const String manual = 'manual';
+
+  static bool hasDeviceAccuracy(String? source) =>
+      source == camera || source == deviceGps;
+
+  /// Normalisasi `gps_source` untuk kontrak API v1 (`camera` | `manual`)
+  /// tanpa mengubah skema MySQL atau kontrak OpenAPI.
+  static String toApiWireValue(String? source) =>
+      source == camera ? camera : manual;
+
+  static String label(String? source) => switch (source) {
+    camera => 'GPS kamera',
+    exif => 'Metadata EXIF foto',
+    deviceGps => 'GPS perangkat terkini',
+    manual => 'Koordinat manual',
+    _ => 'Belum ditentukan',
+  };
+}
+
 /// Editable fields of a draft. A null value clears that field on save.
 class ReportContent {
   const ReportContent({
@@ -10,6 +46,8 @@ class ReportContent {
     this.longitude,
     this.gpsAccuracy,
     this.gpsSource,
+    this.photoSource,
+    this.locationConfirmed = false,
     this.photoLocalPath,
     this.thumbnailPath,
     this.photoSizeBytes,
@@ -21,6 +59,8 @@ class ReportContent {
   final double? longitude;
   final double? gpsAccuracy;
   final String? gpsSource;
+  final String? photoSource;
+  final bool locationConfirmed;
   final String? photoLocalPath;
   final String? thumbnailPath;
   final int? photoSizeBytes;

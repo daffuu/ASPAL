@@ -204,7 +204,7 @@ class _CombinedHistoryScreenState extends State<CombinedHistoryScreen> {
       if (skipped > 0) {
         setState(() {
           _bannerNotice =
-              '$skipped draf belum lengkap dan tetap tersimpan sebagai Draft.';
+              '$skipped draf belum lengkap atau lokasinya belum dikonfirmasi dan tetap tersimpan sebagai Draft.';
         });
       }
       await _loadLocal();

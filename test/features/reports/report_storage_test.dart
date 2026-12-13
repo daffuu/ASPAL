@@ -243,6 +243,8 @@ void main() {
         longitude: 107,
         gpsAccuracy: 3.5,
         gpsSource: 'manual',
+        photoSource: 'gallery',
+        locationConfirmed: true,
         photoLocalPath: 'photo',
         thumbnailPath: 'thumb',
         photoSizeBytes: 42,
@@ -252,7 +254,9 @@ void main() {
     await db.insert('reports', row);
     final restored = (await module.repository.getReportById(report.reportId))!;
     expect(reportToRow(restored), row);
-    expect(row.length, 23);
+    expect(row.length, 25);
+    expect(restored.content.photoSource, 'gallery');
+    expect(restored.content.locationConfirmed, isTrue);
     for (final key in [
       'created_at',
       'updated_at',

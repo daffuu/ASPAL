@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/contracts/contracts.dart';
 import '../../../core/database/app_database.dart';
+import '../domain/models/report.dart';
 
 typedef QuotaItem = ({Map<String, Object?> payload, Map<String, int> files});
 typedef FollowupQuotaProvider = Future<List<QuotaItem>> Function(
@@ -24,7 +25,9 @@ Map<String, Object?> reportPayload(Map<String, Object?> row) => {
     'gps_source',
     'created_at',
   ])
-    key: row[key],
+    key: key == 'gps_source'
+        ? ReportGpsSource.toApiWireValue(row[key] as String?)
+        : row[key],
 };
 
 class ReportQuota implements StorageQuotaPort {

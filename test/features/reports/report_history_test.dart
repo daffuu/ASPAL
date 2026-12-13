@@ -267,6 +267,7 @@ void main() {
           latitude: '0',
           longitude: '0',
           source: 'manual',
+          locationConfirmed: true,
           send: true,
         );
         final gateway = ReportLocalDataGateway(local);

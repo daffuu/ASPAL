@@ -126,7 +126,7 @@ class _ReportSendButtonState extends State<ReportSendButton> {
           SnackBar(
             content: Text(
               skipped > 0
-                  ? '$skipped laporan belum lengkap. Periksa foto dan data.'
+                  ? '$skipped laporan belum lengkap atau lokasinya belum dikonfirmasi. Periksa foto, lokasi, dan data.'
                   : 'Antrean diperiksa.',
             ),
           ),

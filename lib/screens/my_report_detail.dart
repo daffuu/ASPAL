@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart' show TileProvider;
 
 import '../features/auth/presentation/auth_scope.dart';
 import '../features/reports/domain/models/report.dart';
+import '../features/reports/domain/models/report_validation.dart';
 import '../features/reports/domain/models/sync_status.dart';
 import '../features/reports/domain/repositories/report_repository.dart';
 import '../features/reports/presentation/report_presentation.dart';
@@ -74,6 +75,7 @@ class _MyReportDetailState extends State<MyReportDetail> {
           body: OfflineGeotaggingCamera(
             initialReport: report,
             service: ReportFormService(widget.repository),
+            tileProvider: widget.tileProvider,
           ),
         ),
       ),
@@ -125,12 +127,15 @@ class _MyReportDetailState extends State<MyReportDetail> {
           'Deskripsi': data.description ?? 'Belum diisi',
           'Latitude': data.latitude?.toString() ?? 'Belum tersedia',
           'Longitude': data.longitude?.toString() ?? 'Belum tersedia',
+          if (data.photoSource != null)
+            'Sumber foto': ReportPhotoSource.label(data.photoSource),
           if (data.gpsSource != null)
-            'Sumber lokasi': switch (data.gpsSource) {
-              'camera' => 'GPS kamera',
-              'manual' => 'Koordinat manual',
-              _ => 'Sumber lain',
-            },
+            'Sumber lokasi': ReportGpsSource.label(data.gpsSource),
+          if (hasValidCoordinates(data.latitude, data.longitude) ||
+              report.syncStatus == SyncStatus.draft)
+            'Status lokasi': data.locationConfirmed
+                ? 'Terkonfirmasi'
+                : 'Belum dikonfirmasi',
           if (data.gpsAccuracy != null) 'Akurasi GPS': '${data.gpsAccuracy} m',
           if (report.roadCondition != null)
             'Kondisi jalan': report.roadCondition!,

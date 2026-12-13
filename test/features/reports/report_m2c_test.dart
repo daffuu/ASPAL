@@ -4,8 +4,6 @@ import 'dart:io';
 
 import 'package:aspal/core/contracts/contracts.dart';
 import 'package:aspal/core/database/app_database.dart';
-import 'package:aspal/core/database/migrations/migration_v1.dart';
-import 'package:aspal/core/database/migrations/migration_v2.dart';
 import 'package:aspal/features/reports/data/report_local_data_source.dart';
 import 'package:aspal/features/reports/data/report_photos.dart';
 import 'package:aspal/features/reports/data/report_queue_adapter.dart';
@@ -96,7 +94,6 @@ void main() {
     db = AppDatabase(
       factory: databaseFactoryFfiNoIsolate,
       filePath: path.join(dir.path, 'aspal.db'),
-      migrations: [migrateV1, migrateV2],
     );
     auth = _Account();
     photos = ReportPhotos(supportDirectory: () async => dir);
@@ -141,6 +138,8 @@ void main() {
         longitude: 106.8,
         gpsAccuracy: 5,
         gpsSource: 'camera',
+        photoSource: 'camera',
+        locationConfirmed: true,
         photoLocalPath: photoPath,
         photoSizeBytes: photoBytes,
       ),
@@ -407,6 +406,8 @@ void main() {
               longitude: 106.8,
               gpsAccuracy: 5,
               gpsSource: 'camera',
+              photoSource: 'camera',
+              locationConfirmed: true,
               photoLocalPath: photo.path,
               photoSizeBytes: tinyPng.length,
             ),

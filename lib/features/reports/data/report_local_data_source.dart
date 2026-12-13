@@ -30,9 +30,26 @@ class ReportLocalDataSource {
   static const _editable =
       "$_owned AND sync_status IN ('DRAFT', 'GAGAL_TERKIRIM')";
 
+  Future<Map<String, Object?>> _compatibleRow(
+    DatabaseExecutor tx,
+    Map<String, Object?> values,
+  ) async {
+    final columns = (await tx.rawQuery('PRAGMA table_info(reports)'))
+        .map((row) => row['name'] as String?)
+        .toSet();
+    if (columns.contains('photo_source') &&
+        columns.contains('location_confirmed')) {
+      return values;
+    }
+    return {
+      for (final entry in values.entries)
+        if (columns.contains(entry.key)) entry.key: entry.value,
+    };
+  }
+
   Future<void> insert(Report report) async {
     await (await _database.database).transaction((tx) async {
-      await tx.insert('reports', reportToRow(report));
+      await tx.insert('reports', await _compatibleRow(tx, reportToRow(report)));
       await quota.check(tx, report.userId);
     });
   }
@@ -77,11 +94,11 @@ class ReportLocalDataSource {
       if (rows.isEmpty) return (false, null);
       await tx.update(
         'reports',
-        {
+        await _compatibleRow(tx, {
           ...contentToRow(content),
           if (queue) 'sync_status': SyncStatus.menungguSinyal.databaseValue,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
-        },
+        }),
         where: where,
         whereArgs: args,
       );
@@ -226,16 +243,25 @@ class ReportLocalDataSource {
           limit: 1,
         );
         if (existing.isEmpty) {
-          await tx.insert('reports', reportToRow(item));
+          await tx.insert(
+            'reports',
+            await _compatibleRow(tx, reportToRow(item)),
+          );
           continue;
         }
         final current = existing.single;
         if (current['sync_status'] != SyncStatus.terkirim.databaseValue) {
           continue;
         }
+        final currentSource = current['gps_source'] as String?;
+        final restoredSource =
+            (currentSource == ReportGpsSource.exif ||
+                currentSource == ReportGpsSource.deviceGps)
+            ? currentSource
+            : (item.content.gpsSource ?? currentSource);
         await tx.update(
           'reports',
-          {
+          await _compatibleRow(tx, {
             'server_report_id':
                 item.serverReportId ?? current['server_report_id'],
             'road_condition': item.roadCondition ?? current['road_condition'],
@@ -250,9 +276,15 @@ class ReportLocalDataSource {
             'description': item.content.description ?? current['description'],
             'latitude': item.content.latitude ?? current['latitude'],
             'longitude': item.content.longitude ?? current['longitude'],
-            'gps_source': item.content.gpsSource ?? current['gps_source'],
+            'gps_source': restoredSource,
+            'photo_source': current['photo_source'] ?? item.content.photoSource,
+            'location_confirmed':
+                (item.content.locationConfirmed ||
+                    current['location_confirmed'] == 1)
+                ? 1
+                : 0,
             'updated_at': item.updatedAt.toUtc().toIso8601String(),
-          },
+          }),
           where: 'user_id = ? AND report_id = ?',
           whereArgs: [userId, current['report_id']],
         );
