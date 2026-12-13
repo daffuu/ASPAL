@@ -46,3 +46,40 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Agent progress files
+MODUL*_PROGRESS.md
+ANALISIS_PROGRESS.md
+PRD_ASPAL.MD
+ISSUE_ASPAL.md
+*.md
+*.MD
+!README.md
+
+# Backend Python local artifacts
+backend/.venv/
+**/__pycache__/
+.pytest_cache/
+backend/.env
+backend/private-media/
+backend/secrets/*
+!backend/secrets/.gitkeep
+*firebase-adminsdk*.json
+firebase-service-account*.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa
+id_ed25519
+id_ecdsa
+*.p12
+*.jks
+*.keystore
+key.properties
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+.ruff_cache/

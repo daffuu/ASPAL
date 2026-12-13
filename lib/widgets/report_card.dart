@@ -102,7 +102,6 @@ class _MetaRow extends StatelessWidget {
   }
 }
 
-/// Foto dari URL dengan placeholder kalau gagal load (offline / URL mati).
 class NetworkPhoto extends StatelessWidget {
   const NetworkPhoto({super.key, required this.url});
 
@@ -113,15 +112,16 @@ class NetworkPhoto extends StatelessWidget {
     return Image.network(
       url,
       fit: BoxFit.cover,
-      errorBuilder: (_, __, ___) => Container(
+      errorBuilder: (_, _, _) => Container(
         color: AppColors.surfaceDim,
         alignment: Alignment.center,
-        child: const Icon(Icons.broken_image_outlined,
-            color: AppColors.textMuted),
+        child: const Icon(
+          Icons.broken_image_outlined,
+          color: AppColors.textMuted,
+        ),
       ),
-      loadingBuilder: (context, child, progress) => progress == null
-          ? child
-          : Container(color: AppColors.surfaceDim),
+      loadingBuilder: (context, child, progress) =>
+          progress == null ? child : Container(color: AppColors.surfaceDim),
     );
   }
 }

@@ -1,0 +1,83 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-aspal}
+      MYSQL_USER: ${MYSQL_USER:-aspal}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT 1"']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build: .
+    environment: &api_environment
+      ASPAL_APP_ENV: ${ASPAL_APP_ENV:-development}
+      ASPAL_DATABASE_URL: mysql+pymysql://${MYSQL_USER:-aspal}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE:-aspal}
+      ASPAL_JWT_SECRET: ${ASPAL_JWT_SECRET:?set ASPAL_JWT_SECRET}
+      ASPAL_MEDIA_DIR: /data/media
+      ASPAL_FCM_ENABLED: ${ASPAL_FCM_ENABLED:-false}
+      ASPAL_FIREBASE_PROJECT_ID: ${ASPAL_FIREBASE_PROJECT_ID:-notifikasi-2411522037}
+      ASPAL_FIREBASE_CREDENTIALS_PATH: ${ASPAL_FIREBASE_CREDENTIALS_PATH:-/run/secrets/firebase-service-account.json}
+      ASPAL_FCM_WORKER_POLL_INTERVAL_SECONDS: ${ASPAL_FCM_WORKER_POLL_INTERVAL_SECONDS:-2.0}
+    command: ["sh", "-ec", "python -m alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - media_data:/data/media
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  notification_worker:
+    build: .
+    environment: *api_environment
+    volumes:
+      - ./secrets:/run/secrets:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["python", "-m", "app.modules.notifications.outbox_worker"]
+    restart: unless-stopped
+
+  media_cleanup:
+    build: .
+    environment: *api_environment
+    volumes:
+      - media_data:/data/media
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["sh", "-ec", "while true; do python -m app.core.cleanup_media; sleep 86400; done"]
+    restart: on-failure
+
+  caddy:
+    profiles: ["https"]
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ASPAL_DOMAIN: ${ASPAL_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+volumes:
+  mysql_data:
+  media_data:
+  caddy_data:
+  caddy_config:

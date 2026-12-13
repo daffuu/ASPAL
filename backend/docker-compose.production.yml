@@ -1,0 +1,18 @@
+services:
+  mysql:
+    restart: unless-stopped
+  api:
+    restart: unless-stopped
+    environment:
+      ASPAL_APP_ENV: production
+  notification_worker:
+    environment:
+      ASPAL_APP_ENV: production
+  media_cleanup:
+    restart: unless-stopped
+    environment:
+      ASPAL_APP_ENV: production
+  caddy:
+    restart: unless-stopped
+    environment:
+      ASPAL_DOMAIN: ${ASPAL_DOMAIN:?set ASPAL_DOMAIN to the public hostname}

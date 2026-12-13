@@ -1,0 +1,149 @@
+import '../../features/reports/domain/models/sync_status.dart';
+
+enum SyncKind { report, followup }
+
+enum RefreshOutcome { valid, expired, transientError }
+
+class SessionSnapshot {
+  const SessionSnapshot({
+    required this.userId,
+    required this.accessTokenExpiresAt,
+    required this.offlineSessionExpiresAt,
+    required this.sessionGeneration,
+    this.isAuthenticated = true,
+    this.logoutEpoch,
+  });
+
+  final String userId;
+  final DateTime accessTokenExpiresAt;
+  final DateTime offlineSessionExpiresAt;
+  final int sessionGeneration;
+  final bool isAuthenticated;
+  final int? logoutEpoch;
+}
+
+class QueueItem {
+  const QueueItem({
+    required this.kind,
+    required this.clientUuid,
+    required this.userId,
+    required this.syncStatus,
+    required this.payload,
+    this.photoPath,
+    this.retryCount = 0,
+    this.nextRetryAt,
+    this.createdAt,
+  });
+
+  final SyncKind kind;
+  final String clientUuid;
+  final String userId;
+  final SyncStatus syncStatus;
+  final Map<String, dynamic> payload;
+  final String? photoPath;
+  final int retryCount;
+  final DateTime? nextRetryAt;
+  final DateTime? createdAt;
+}
+
+class QueueClaim {
+  const QueueClaim({
+    required this.item,
+    required this.leaseId,
+    required this.leaseExpiresAt,
+    required this.sessionGeneration,
+  });
+
+  final QueueItem item;
+  final String leaseId;
+  final DateTime leaseExpiresAt;
+  final int sessionGeneration;
+}
+
+class SyncReceipt {
+  const SyncReceipt({
+    required this.clientUuid,
+    required this.serverId,
+    required this.syncedAt,
+    this.photoRemoteUrl,
+    this.thumbnailUrl,
+    this.roadCondition,
+  });
+
+  final String clientUuid;
+  final String serverId;
+  final DateTime syncedAt;
+  final String? photoRemoteUrl;
+  final String? thumbnailUrl;
+  final String? roadCondition;
+}
+
+enum ApiFailureKind { transient, permanent, sessionExpired }
+
+class ApiFailure implements Exception {
+  const ApiFailure({
+    required this.code,
+    required this.message,
+    required this.kind,
+    this.httpStatus,
+    this.retryAfter,
+  });
+
+  final String code;
+  final String message;
+  final ApiFailureKind kind;
+  final int? httpStatus;
+  final Duration? retryAfter;
+
+  bool get isTransient => kind == ApiFailureKind.transient;
+  bool get isPermanent => kind == ApiFailureKind.permanent;
+  bool get isSessionExpired => kind == ApiFailureKind.sessionExpired;
+
+  @override
+  String toString() => 'ApiFailure($code, status=$httpStatus): $message';
+}
+
+class QuotaUsage {
+  const QuotaUsage({required this.itemCount, required this.byteCount});
+
+  final int itemCount;
+  final int byteCount;
+}
+
+class QueueState {
+  const QueueState({
+    this.pendingCount = 0,
+    this.sendingCount = 0,
+    this.failedCount = 0,
+    this.batchSentCount = 0,
+    this.batchFailedCount = 0,
+  });
+
+  final int pendingCount;
+  final int sendingCount;
+  final int failedCount;
+  final int batchSentCount;
+  final int batchFailedCount;
+
+  int get totalUnsent => pendingCount + sendingCount + failedCount;
+}
+
+class HistoryItem {
+  const HistoryItem({
+    required this.kind,
+    required this.clientUuid,
+    required this.syncStatus,
+    required this.timestamp,
+    this.serverId,
+    this.title,
+    this.subtitle,
+  });
+
+  final SyncKind kind;
+  final String clientUuid;
+  final SyncStatus syncStatus;
+  final DateTime timestamp;
+  final String? serverId;
+  final String? title;
+  final String? subtitle;
+}
